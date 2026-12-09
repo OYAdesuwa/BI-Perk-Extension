@@ -1,0 +1,43 @@
+MIT License
+
+Copyright (c) 2026 BI-Perk-Extension contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-party notices and attribution
+
+This extension is developed on top of **Build Inspector**, created by
+**AssemblyStorm**.
+
+- Build Inspector: https://mod.io/g/drg/m/build-inspector
+- Source (AssemblyStorm's mods are hosted in trumank/drg-mods, under
+  `Content/_AssemblyStorm/`): https://github.com/trumank/drg-mods
+- Reference commit used for the source baseline:
+  a75f2241d9bea93c76beb7a0835e76c91807cd5d
+- Build Inspector is licensed under the MIT License. This extension is a
+  derivative add-on and is distributed under the same MIT License.
+
+This package does NOT include or redistribute any Build Inspector assets,
+Deep Rock Galactic game assets, or Ghost Ship Games content. At runtime it
+reuses the already-installed Build Inspector widget classes.
+
+UE4SSL (JavaScript runtime) is a separate third-party tool and is not
+bundled with this package.
