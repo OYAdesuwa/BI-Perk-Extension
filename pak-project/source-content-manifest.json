@@ -1,0 +1,122 @@
+﻿[
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\BI_Noop.uasset",
+        "Length":  5418,
+        "SHA256":  "F8B18EEE23AF2D690F9EA4A880F253001EAEA0AC121B012EAC3A36A4796CE6BC"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\BuildInspector.uasset",
+        "Length":  57841,
+        "SHA256":  "8F9B69C958FA13D9F193EBA1C319CBFCF957B78C77AA8055DCBC4873F7D78E15"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\CharacterSelectWidget.uasset",
+        "Length":  433787,
+        "SHA256":  "2C18EAB402C99569EF92885843CC54C00BF15B13BAC7A3C0DD4D4978172EC4DF"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\CharacterWeapons.uasset",
+        "Length":  4008,
+        "SHA256":  "BA950D8D1D613E45DBBD3974607255141942F986ED423E7653F2271F7252B2CB"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\Filler.uasset",
+        "Length":  19825,
+        "SHA256":  "EE93E178A72F6A9454DFE43CA64DCFE3F74069B71EA9E1598034BAEB30D54F48"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\InitCave.uasset",
+        "Length":  24439,
+        "SHA256":  "6B4FE7C5866520575107A05517A2CBF6975E2D1E537E77716D952B2ACE126492"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\InitSpacerig.uasset",
+        "Length":  26118,
+        "SHA256":  "40DE0F50EE95A62F4A69C6E08929F07047F21DD05501DEADFF2249AFC2B6DB84"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\ItemOverclockTooltip.uasset",
+        "Length":  83491,
+        "SHA256":  "CF866B4E57C56EA071AEC3AFEC611E647B2586C07862AC2518CC96ED99FFAF17"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\ItemTooltip.uasset",
+        "Length":  59116,
+        "SHA256":  "14E131D3E401B51B2B6D4CB2C9F022D4846D8D4FDCDD84E4A8EE5B834685B102"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\ItemUpgradeTooltip.uasset",
+        "Length":  61683,
+        "SHA256":  "574586482F8817B1EFCD32402A3D9A329D38595EBD3E8F80FA6AF950F283EB3B"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutData.uasset",
+        "Length":  585136,
+        "SHA256":  "D5CE19A478BEB71499D8C8E8E807406FA19CAC69351506D594CC4FA46D70D859"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutPage.uasset",
+        "Length":  183278,
+        "SHA256":  "DDEC3720E5D5C1CD5ADDFD50B5E981BBC9ED9BA50F259BA9D76F1A7A64F34BDD"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutPlayerHeader.uasset",
+        "Length":  78220,
+        "SHA256":  "EC6D186BE1F11EA615978FF27FF5F1E1B33EF68AA0030A60B3EDFA40A88A678B"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutPlayers.uasset",
+        "Length":  101805,
+        "SHA256":  "44D57341800B92C1F3C5976E631BE7E99666E08DB5873AF5C351E10B09AFAE79"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutUpgrade.uasset",
+        "Length":  63642,
+        "SHA256":  "8E93A2969A07EBA02191065BC450EA6A2155E3876F0DB7F1FF1034E65A0F5A13"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutUpgradeTier.uasset",
+        "Length":  55275,
+        "SHA256":  "C34A1A9AA448FF04289F2A3022BA01A5350CC5641394DCA0B3F008C165945186"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\LoadoutWeapon.uasset",
+        "Length":  144816,
+        "SHA256":  "6D6793D665C85D42B605C8667FB00ADC2548F0799EB40F7B66A552A7D42075EF"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\Build\\BI_Build.uasset",
+        "Length":  5864,
+        "SHA256":  "55BE3BF84BBB9ED1ABC180F59D3D66408B145648C1CB38EAEF4666484E3406BF"
+    },
+    {
+        "Path":  "_AssemblyStorm\\BuildInspector\\Build\\BI_Item.uasset",
+        "Length":  5734,
+        "SHA256":  "9628FF8110DEE975487E0BD7F40CD30751C82C83A339CBF063EBE83A7C449A30"
+    },
+    {
+        "Path":  "_Interop\\StateManager\\GameInstanceStateContainer.uasset",
+        "Length":  8665,
+        "SHA256":  "D3104D67212EA5500A104B5C79BDFF4054461AD573A01B8C9E462AFF85D6F9AA"
+    },
+    {
+        "Path":  "_Interop\\StateManager\\StateManager.uasset",
+        "Length":  264412,
+        "SHA256":  "4420E83010FB095E4FAFEAA92ED70DD944CE8EDED9F4E39E39DAB45D305D2627"
+    },
+    {
+        "Path":  "_ModHub\\IHub.uasset",
+        "Length":  18346,
+        "SHA256":  "C1AB428E26A86336B62D6CAB88DF85BA361863BE688D1E41FB3D8169FF75E069"
+    },
+    {
+        "Path":  "_ModHub\\IHubMod.uasset",
+        "Length":  24814,
+        "SHA256":  "F5BDEEB6A9D90D06BCE78CAED4E6F156101D22191C885B5D2965980CD776E7ED"
+    },
+    {
+        "Path":  "_ModHub\\IHubPageWidget.uasset",
+        "Length":  18779,
+        "SHA256":  "77409B31C25966FEC0CC0E4A334AFC4EB172BB40542BAC3D7436ADA133911A41"
+    }
+]

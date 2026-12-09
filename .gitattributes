@@ -1,0 +1,27 @@
+* text=auto
+
+# Unreal cooked assets and release artifacts are opaque binary data.
+*.uasset binary
+*.uexp binary
+*.ubulk binary
+*.pak binary
+*.zip binary
+*.dll binary
+*.exe binary
+*.dmp binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+
+# Keep scripts and project text reviewable.
+*.cs text
+*.csproj text
+*.ps1 text
+*.bat text
+*.py text
+*.js text
+*.md text
+*.json text
+*.ini text
+*.uproject text
+*.uplugin text

@@ -1,0 +1,47 @@
+# External engine / editor templates and downloaded reference trees
+modkit/
+pak-project/FSD/
+source-baseline/upstream/
+github-repo/
+
+# Downloaded helper binaries and package caches
+tools/UAssetGUI/
+tools/pydeps/
+
+# Generated build products and release staging
+pak-project/build/
+pak-project/builder/bin/
+pak-project/builder/obj/
+dist/
+snapshots/
+analysis/
+
+# Original/reference archives and packaged mods (rebuilt or downloaded separately)
+*.pak
+*.zip
+*.7z
+
+# Crash reports, logs, local test captures and caches
+*.log
+*.dmp
+/test-*.png
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.vs/
+
+# Local machine paths and credentials must never enter version control
+**/LocalConfig.ini
+**/LocalModIOConfig.ini
+**/*token*.json
+**/*credential*
+*.pfx
+*.p12
+*.key
+.env
+.env.*
+
+# Windows / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
