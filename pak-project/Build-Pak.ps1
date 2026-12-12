@@ -48,6 +48,10 @@ function Copy-WhitelistedTree([string]$SourceRoot, [string]$DestRoot) {
     $count = 0
     Get-ChildItem -LiteralPath $SourceRoot -Recurse -File | ForEach-Object {
         $rel = $_.FullName.Substring($srcFull.Length)
+        if ($_.Extension -ieq '.lnk') {
+            Write-Host "Skipping shortcut file: $rel"
+            return
+        }
         if (-not (Test-AllowedRelativePath $rel)) {
             throw "Refusing to pack non-whitelisted file: $rel"
         }

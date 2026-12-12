@@ -6,7 +6,7 @@
 - 白名单混合打包：`pak-project/Build-Pak.ps1`
 - 不可变原版基线：`pak-project/baseline-cooked/`
 - 工程状态：`pak-project/STATUS.md`
-- 旧 UE4SSL JavaScript 原型：`perk-extension/`
+- 协议单测与通道验证：`tests/`、`experiments/genstate-probe/`
 - 文档与实测：`docs/`、`analysis/`（后者为本地证据，不入库）
 
 ## 入库范围

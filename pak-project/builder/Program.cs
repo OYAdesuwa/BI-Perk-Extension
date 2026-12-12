@@ -13,6 +13,52 @@ using UAssetAPI.UnrealTypes;
 using BiBuilder;
 using static BiBuilder.AssetHelpers;
 
+if (args.Length >= 2 && args[0] == "inspect")
+{
+    var a = new UAsset(args[1], EngineVersion.VER_UE4_27);
+    Console.WriteLine($"=== INSPECT {args[1]} (Exports={a.Exports.Count}, Imports={a.Imports.Count}) ===");
+    for (int i = 0; i < a.Exports.Count; i++)
+    {
+        var e = a.Exports[i];
+        Console.WriteLine($"  Export[{i}] (idx {i + 1}): {e.GetType().Name} '{e.ObjectName}' Outer={e.OuterIndex.Index} Class={e.ClassIndex.Index} Super={e.SuperIndex.Index} Tpl={e.TemplateIndex.Index}");
+        if (e is ClassExport ce)
+        {
+            Console.WriteLine($"    Children=[{string.Join(",", (ce.Children ?? Array.Empty<FPackageIndex>()).Select(c => c.Index))}]");
+            Console.WriteLine($"    FuncMap=[{string.Join(", ", ce.FuncMap.Select(kv => kv.Key + ":" + kv.Value.Index))}]");
+        }
+        if (e is FunctionExport fe)
+        {
+            Console.WriteLine($"    Flags={fe.FunctionFlags} SuperStruct={fe.SuperStruct.Index} ExtrasLen={fe.Extras?.Length ?? 0} LoadedProps={fe.LoadedProperties?.Length ?? 0}");
+            if (fe.LoadedProperties != null)
+            {
+                foreach (var lp in fe.LoadedProperties)
+                    Console.WriteLine($"      Prop: {lp.GetType().Name}({lp.SerializedType}) '{lp.Name}' flags={lp.PropertyFlags}");
+            }
+            if (fe.ScriptBytecode != null)
+            {
+                uint o = 0;
+                for (int k = 0; k < fe.ScriptBytecode.Length; k++)
+                {
+                    var ins = fe.ScriptBytecode[k];
+                    uint sz = ins.GetSize(a);
+                    string extra = ins switch
+                    {
+                        EX_LocalFinalFunction lff => $" fn={lff.StackNode.Index} params=[{string.Join(",", lff.Parameters.Select(p => p is EX_IntConst ic ? ic.Value.ToString() : p.GetType().Name))}]",
+                        EX_Jump j => $" -> {j.CodeOffset}",
+                        EX_JumpIfNot jn => $" -> {jn.CodeOffset}",
+                        EX_PushExecutionFlow pf => $" -> {pf.PushingAddress}",
+                        EX_Context c => $" off={c.Offset} ctx={c.ContextExpression?.GetType().Name}",
+                        _ => ""
+                    };
+                    Console.WriteLine($"      @{o} (+{sz}): {ins.GetType().Name}{extra}");
+                    o += sz;
+                }
+            }
+        }
+    }
+    return;
+}
+
 if (args.Length >= 3 && args[0] == "build")
 {
     string baselineBiDir = args[1];
@@ -24,13 +70,14 @@ if (args.Length >= 3 && args[0] == "build")
     BuildPerkStrip(baselineBiDir, outBiDir);
     BuildLoadoutPlayers(baselineBiDir, outBiDir);
     BuildLoadoutPage(baselineBiDir, outBiDir);
+    BuildBuildInspector(baselineBiDir, outBiDir);
 
     Console.WriteLine("\n=== RUNNING FULL RELOAD + BYTECODE + EDL AUDIT ===");
-    foreach (var name in new[] { "PerkTooltip", "PerkIcon", "PerkStrip", "LoadoutPlayers", "LoadoutPage" })
+    foreach (var name in new[] { "PerkTooltip", "PerkIcon", "PerkStrip", "LoadoutPlayers", "LoadoutPage", "BuildInspector" })
     {
         BytecodeAuditor.AuditAsset(Path.Combine(outBiDir, name + ".uasset"));
     }
-    Console.WriteLine("ALL 5 ASSETS GENERATED AND AUDITED SUCCESSFULLY!");
+    Console.WriteLine("ALL 6 ASSETS GENERATED AND AUDITED SUCCESSFULLY!");
     return;
 }
 
@@ -633,9 +680,11 @@ static void BuildPerkStrip(string baseDir, string outDir)
     var fnGetPlayerName = EnsureFunction(asset, clsPlayerState, "GetPlayerName");
     var fnGetSelectedCharId = EnsureFunction(asset, clsFsdPlayerState, "GetSelectedCharacterID");
     var fnGetCharEquippedPerks = EnsureFunction(asset, clsPerkFuncLib, "GetCharacterEquippedPerks");
+    var fnGetAvailPerks = EnsureFunction(asset, clsPerkFuncLib, "GetAvailablePerks");
     var fnIsUsageType = EnsureFunction(asset, clsPerkAsset, "IsUsageType");
     var fnGetCurrentRank = EnsureFunction(asset, clsPerkAsset, "GetCurrentRank");
     var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+    var fnGetObjName = EnsureFunction(asset, clsSysLib, "GetObjectName");
     var fnSetObjProp = EnsureFunction(asset, clsSysLib, "SetObjectPropertyByName");
     var fnSetIntProp = EnsureFunction(asset, clsSysLib, "SetIntPropertyByName");
     var fnSetStrProp = EnsureFunction(asset, clsSysLib, "SetStringPropertyByName");
@@ -643,11 +692,16 @@ static void BuildPerkStrip(string baseDir, string outDir)
     var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
     var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
     var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+    var fnGreaterInt = EnsureFunction(asset, clsMathLib, "Greater_IntInt");
     var fnEqInt = EnsureFunction(asset, clsMathLib, "EqualEqual_IntInt");
     var fnEqObj = EnsureFunction(asset, clsMathLib, "EqualEqual_ObjectObject");
     var fnByteToInt = EnsureFunction(asset, clsMathLib, "Conv_ByteToInt");
     var fnEqStr = EnsureFunction(asset, clsStrLib, "EqualEqual_StrStr");
     var fnStartsWith = EnsureFunction(asset, clsStrLib, "StartsWith");
+    var fnRightChop = EnsureFunction(asset, clsStrLib, "RightChop");
+    var fnParseIntoArray = EnsureFunction(asset, clsStrLib, "ParseIntoArray");
+    var fnSplit = EnsureFunction(asset, clsStrLib, "Split");
+    var fnStrToInt = EnsureFunction(asset, clsStrLib, "Conv_StringToInt");
     var fnGetCurrLang = EnsureFunction(asset, clsIntlLib, "GetCurrentLanguage");
     var fnConvStrToText = EnsureFunction(asset, clsTextLib, "Conv_StringToText");
     var fnCreateWidget = EnsureFunction(asset, clsWidgetBpLib, "Create");
@@ -694,8 +748,12 @@ static void BuildPerkStrip(string baseDir, string outDir)
         MakeObjectProp(asset, uberIdx, "L_UnkTip", clsPerkTooltip, widgetLocalFlags),
         MakeStructProp(asset, "L_PerkItem", structPerkItem, 16),
         MakeArrayProp(asset, "L_LocalPerks", MakeObjectProp(asset, uberIdx, "L_LocalPerks", clsPerkAsset, objLocalFlags)),
+        MakeArrayProp(asset, "L_AllPerks", MakeObjectProp(asset, uberIdx, "L_AllPerks", clsPerkAsset, objLocalFlags)),
+        MakeArrayProp(asset, "L_Tokens", MakeGenericProp(asset, "StrProperty", "L_Tokens", 16, strLocalFlags)),
         MakeGenericProp(asset, "IntProperty", "L_Len", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "L_Idx", 4, intLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_AvailLen", 4, intLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_AvailIdx", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "L_Pass", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "L_Added", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "L_Rank", 4, intLocalFlags),
@@ -707,6 +765,12 @@ static void BuildPerkStrip(string baseDir, string outDir)
         MakeGenericProp(asset, "StrProperty", "L_Lang", 16, strLocalFlags),
         MakeGenericProp(asset, "StrProperty", "L_UnkTitle", 16, strLocalFlags),
         MakeGenericProp(asset, "StrProperty", "L_UnkDesc", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_GenState", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_Body", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_Token", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_TokName", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_TokRankStr", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_ObjName", 16, strLocalFlags),
         MakeGenericProp(asset, "TextProperty", "L_TipText", 24, EPropertyFlags.CPF_None),
     };
     uberFunc.FunctionFlags |= EFunctionFlags.FUNC_HasDefaults;
@@ -783,8 +847,117 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.JumpIfNot("branchUnknown", Local(asset, uberIdx, "L_Cond"));
     asm.Emit(LetBool(Local(asset, uberIdx, "L_IsLocal"),
         CallOn(asset, ObjConst(cdoMathLib), fnEqObj, Local(asset, uberIdx, "L_TargetPS"), Local(asset, uberIdx, "L_LocalPS"))));
+    // Local player always reads zero-latency local save directly (avoids client RPC round-trip lag on instant H press)
+    asm.JumpIfNot("branchSynced", Local(asset, uberIdx, "L_IsLocal"));
+    asm.Jump("branchLocal");
 
-    // Branch 1: Native SaveGameStateComponent.EquippedPerks (Passive first: Pass 0 = 0, Active second: Pass 1 = 1)
+    // Branch 1 (v3.1 priority): Synced FSDPlayerState.LevelGenerationState ("BIP1|<ObjName>:<Rank>,..." or "BIP1|NONE")
+    asm.Label("branchSynced");
+    asm.Emit(Let(Local(asset, uberIdx, "L_GenState"),
+        Ctx(asset, Local(asset, uberIdx, "L_TargetPS"), Inst(asset, clsFsdPlayerState, "LevelGenerationState"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith,
+            Local(asset, uberIdx, "L_GenState"), StrConst("BIP1|"), ByteConst(0))));
+    asm.JumpIfNot("branchNative", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnEqStr,
+            Local(asset, uberIdx, "L_GenState"), StrConst("BIP1|NONE"))));
+    asm.JumpIfNot("syncParseTokens", Local(asset, uberIdx, "L_Cond"));
+    asm.Jump("branchNoPerks");
+
+    asm.Label("syncParseTokens");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Body"),
+        CallOn(asset, ObjConst(cdoStrLib), fnRightChop, Local(asset, uberIdx, "L_GenState"), IntConst(5))));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Tokens"),
+        CallOn(asset, ObjConst(cdoStrLib), fnParseIntoArray,
+            Local(asset, uberIdx, "L_Body"), StrConst(","), new EX_True())));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Len"),
+        CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "L_Tokens"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "L_Len"), IntConst(24))));
+    asm.JumpIfNot("syncCapOk", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Len"), IntConst(24)));
+    asm.Label("syncCapOk");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "L_Len"), new EX_IntZero())));
+    asm.JumpIfNot("branchNative", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_AllPerks"),
+        CallOn(asset, ObjConst(cdoPerkFuncLib), fnGetAvailPerks)));
+    asm.Emit(Let(Local(asset, uberIdx, "L_AvailLen"),
+        CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "L_AllPerks"))));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), new EX_IntZero()));
+    asm.Label("syncPassLoop");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
+    asm.JumpIfNot("branchNative", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
+    asm.JumpIfNot("syncWantSet", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(0)));
+    asm.Label("syncWantSet");
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), new EX_IntZero()));
+    asm.Label("syncTokLoop");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Idx"), Local(asset, uberIdx, "L_Len"))));
+    asm.JumpIfNot("syncPassNext", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+        Local(asset, uberIdx, "L_Tokens"), Local(asset, uberIdx, "L_Idx"), Local(asset, uberIdx, "L_Token")));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnSplit,
+            Local(asset, uberIdx, "L_Token"), StrConst(":"),
+            Local(asset, uberIdx, "L_TokName"), Local(asset, uberIdx, "L_TokRankStr"),
+            ByteConst(0), ByteConst(1))));
+    asm.JumpIfNot("syncTokNext", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_AvailIdx"), new EX_IntZero()));
+    asm.Label("syncAvailLoop");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_AvailIdx"), Local(asset, uberIdx, "L_AvailLen"))));
+    asm.JumpIfNot("syncTokNext", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+        Local(asset, uberIdx, "L_AllPerks"), Local(asset, uberIdx, "L_AvailIdx"), Local(asset, uberIdx, "L_Perk")));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_Perk"))));
+    asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        Ctx(asset, Local(asset, uberIdx, "L_Perk"), Inst(asset, clsPerkAsset, "bIsEquippable"))));
+    asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnIsUsageType, Local(asset, uberIdx, "L_WantUsage"))));
+    asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_ObjName"),
+        CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Local(asset, uberIdx, "L_Perk"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnEqStr, Local(asset, uberIdx, "L_ObjName"), Local(asset, uberIdx, "L_TokName"))));
+    asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_Rank"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStrToInt, Local(asset, uberIdx, "L_TokRankStr"))));
+    EmitAddPerkIcon(asset, asm, uberIdx, clsIdx, cdoWidgetBpLib, fnCreateWidget, clsPerkIcon, cdoSysLib, fnSetObjProp, fnSetIntProp, fnAddChildToWrapBox, cdoMathLib, fnAddInt);
+    asm.Jump("syncTokNext");
+
+    asm.Label("syncAvailNext");
+    asm.Emit(Let(Local(asset, uberIdx, "L_AvailIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_AvailIdx"), new EX_IntOne())));
+    asm.Jump("syncAvailLoop");
+    asm.Label("syncTokNext");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Idx"), new EX_IntOne())));
+    asm.Jump("syncTokLoop");
+    asm.Label("syncPassNext");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
+    asm.Jump("syncPassLoop");
+
+    // Branch 2 (fallback): Native SaveGameStateComponent.EquippedPerks (Passive first: Pass 0 = 0, Active second: Pass 1 = 1)
+    asm.Label("branchNative");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Added"), new EX_IntZero())));
+    asm.JumpIfNot("done", Local(asset, uberIdx, "L_Cond"));
+
     asm.Emit(LetObj(Local(asset, uberIdx, "L_SGSC"),
         Ctx(asset, Local(asset, uberIdx, "L_TargetPS"), Inst(asset, clsFsdPlayerState, "SaveGameStateComponent"))));
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_SGSC"))));
@@ -837,7 +1010,7 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
     asm.Jump("natPassLoop");
 
-    // Branch 2: Local fallback via UPerkFunctionLibrary::GetCharacterEquippedPerks (Passive first, Active second)
+    // Branch 3: Local fallback via UPerkFunctionLibrary::GetCharacterEquippedPerks (Passive first, Active second)
     asm.Label("branchLocal");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Added"), new EX_IntZero())));
@@ -861,7 +1034,7 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Label("locPassLoop");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
-    asm.JumpIfNot("done", Local(asset, uberIdx, "L_Cond"));
+    asm.JumpIfNot("locAfterLoop", Local(asset, uberIdx, "L_Cond"));
     asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
@@ -897,7 +1070,33 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
     asm.Jump("locPassLoop");
 
-    // Branch 3: Unknown 34x34 dark-gray "?" badge + dark glass PerkTooltip (3 states x ZH/EN)
+    asm.Label("locAfterLoop");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Added"), new EX_IntZero())));
+    asm.JumpIfNot("done", Local(asset, uberIdx, "L_Cond"));
+
+    // Branch 4a: Known 0 perks equipped (local 0 perks OR teammate reported "BIP1|NONE")
+    asm.Label("branchNoPerks");
+    asm.Emit(Let(Local(asset, uberIdx, "L_TipText"),
+        CallOn(asset, ObjConst(cdoTextLib), fnConvStrToText, StrConst("-"))));
+    asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "TextBlockName"), "SetText", Local(asset, uberIdx, "L_TipText")));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_Lang"),
+        CallOn(asset, ObjConst(cdoIntlLib), fnGetCurrLang)));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_IsZh"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith,
+            Local(asset, uberIdx, "L_Lang"), StrConst("zh"), ByteConst(1))));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_UnkTitle"), StrConst("No Perks Equipped")));
+    asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
+        StrConst("This player has no active or passive perks equipped for the current class.")));
+    asm.JumpIfNot("applyUnknownTip", Local(asset, uberIdx, "L_IsZh"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_UnkTitle"), UniStrConst("未携带特长")));
+    asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
+        UniStrConst("该玩家当前职业未装备任何主动或被动特长。")));
+    asm.Jump("applyUnknownTip");
+
+    // Branch 4b: Unknown 34x34 dark-gray "?" badge + dark glass PerkTooltip (3 states x ZH/EN)
     asm.Label("branchUnknown");
     asm.Emit(Let(Local(asset, uberIdx, "L_TipText"),
         CallOn(asset, ObjConst(cdoTextLib), fnConvStrToText, StrConst("?"))));
@@ -914,13 +1113,13 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.JumpIfNot("unkDescSelect", Local(asset, uberIdx, "L_IsZh"));
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkTitle"), UniStrConst("特长未知")));
 
-    // Desc: default = Client wild room
+    // Desc: default = Client wild room (teammate without mod)
     asm.Label("unkDescSelect");
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
-        StrConst("Base game does not replicate teammates' perks to clients (unknown, not empty).")));
+        StrConst("Teammate does not have Better Build Inspector, and base game does not replicate perks to clients (unknown, not empty).")));
     asm.JumpIfNot("checkServerState", Local(asset, uberIdx, "L_IsZh"));
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
-        UniStrConst("原版游戏未向客机复制该玩家的特长列表；未知，不是空配置。")));
+        UniStrConst("该队友未安装 Better Build Inspector，且原版游戏未向客机复制特长；未知，不是空配置。")));
 
     asm.Label("checkServerState");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_LocalPS"))));
@@ -936,19 +1135,19 @@ static void BuildPerkStrip(string baseDir, string outDir)
 
     // Host in Space Rig
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
-        StrConst("Teammate perks are not sent in the Space Rig; visible once in a mission.")));
+        StrConst("Teammate does not have Better Build Inspector; vanilla perks are not sent in the Space Rig and appear once in a mission.")));
     asm.JumpIfNot("applyUnknownTip", Local(asset, uberIdx, "L_IsZh"));
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
-        UniStrConst("大厅阶段原版游戏不下发队友特长数据；进入任务后可见。")));
+        UniStrConst("该队友未安装 Better Build Inspector，大厅阶段原版不下发特长数据；进入任务后可见。")));
     asm.Jump("applyUnknownTip");
 
-    // Host in Mission, data not ready yet
+    // Host in Mission, perk info unavailable
     asm.Label("hostInMissionUnk");
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
-        StrConst("Teammate perk data is not ready yet; reopen this page shortly.")));
+        StrConst("Unable to capture perk information.")));
     asm.JumpIfNot("applyUnknownTip", Local(asset, uberIdx, "L_IsZh"));
     asm.Emit(Let(Local(asset, uberIdx, "L_UnkDesc"),
-        UniStrConst("该玩家的原生特长数据暂未就绪；请稍后重开本页面查看。")));
+        UniStrConst("未能捕获特长信息")));
 
     asm.Label("applyUnknownTip");
     asm.Emit(LetObj(Local(asset, uberIdx, "L_UnkTip"),
@@ -987,9 +1186,9 @@ static void BuildPerkStrip(string baseDir, string outDir)
     SyncFunctionDeps(uberFunc, clsFsdPlayerState, clsFsdGameState, clsPerkAsset, clsPlayerCharId, clsSaveGameStateComp, structPerkItem,
         EnsureEnum(asset, "/Script/FSD", "EPerkUsageType"),
         clsPlayerState, clsPlayerController, clsController, clsGameStateBase, clsWrapBox, clsWrapBoxSlot, clsBorder,
-        cdoGameFuncLib, fnGetFsdGameState, cdoPerkFuncLib, fnGetCharEquippedPerks, cdoGameplayStatics, fnGetPlayerController, fnGetPlayerName, fnGetSelectedCharId,
-        fnIsUsageType, fnGetCurrentRank, cdoSysLib, fnIsValid, fnSetObjProp, fnSetIntProp, fnSetStrProp, cdoArrLib, fnArrLen, fnArrGet,
-        cdoMathLib, fnAddInt, fnLessInt, fnEqInt, fnEqObj, fnByteToInt, cdoStrLib, fnEqStr, fnStartsWith, cdoIntlLib, fnGetCurrLang,
+        cdoGameFuncLib, fnGetFsdGameState, cdoPerkFuncLib, fnGetCharEquippedPerks, fnGetAvailPerks, cdoGameplayStatics, fnGetPlayerController, fnGetPlayerName, fnGetSelectedCharId,
+        fnIsUsageType, fnGetCurrentRank, cdoSysLib, fnIsValid, fnGetObjName, fnSetObjProp, fnSetIntProp, fnSetStrProp, cdoArrLib, fnArrLen, fnArrGet,
+        cdoMathLib, fnAddInt, fnLessInt, fnGreaterInt, fnEqInt, fnEqObj, fnByteToInt, cdoStrLib, fnEqStr, fnStartsWith, fnRightChop, fnParseIntoArray, fnSplit, fnStrToInt, cdoIntlLib, fnGetCurrLang,
         cdoTextLib, fnConvStrToText, cdoWidgetBpLib, fnCreateWidget, clsPerkIcon, clsPerkTooltip, fnAddChildToWrapBox, fnSetVisibility, fnSetToolTip);
     SyncExportDeps(clsExp, clsWrapBox, clsBorder, clsPlayerCharId, clsPerkAsset, clsPerkTooltip);
 
@@ -1177,6 +1376,302 @@ static void BuildLoadoutPage(string baseDir, string outDir)
     string outPath = Path.Combine(outDir, "LoadoutPage.uasset");
     asset.Write(outPath);
     Console.WriteLine($"Wrote {outPath} (HubPageClosed -> @{trampOff})");
+}
+
+// ============================================================================
+// 6. BuildInspector.uasset (v3 cross-player perk sync sender via native LevelGenerationState)
+//    - Hooks ReceiveBeginPlay (zero-offset) to register K2_SetTimer("SyncLocalPerks", 3.0s, loop, delay=2.0s)
+//    - Hooks ModHubOpened (zero-offset) to trigger immediate SyncLocalPerks on pressing H
+//    - Guards loading screen (only sends when IsOnSpaceRig || HasGeneratedLevel)
+//    - Diff-guarded (0 RPCs when LevelGenerationState already matches encoded payload)
+//    - Sends "BIP1|NONE" when player explicitly has 0 active/passive perks equipped
+// ============================================================================
+static void BuildBuildInspector(string baseDir, string outDir)
+{
+    var asset = new UAsset(Path.Combine(baseDir, "BuildInspector.uasset"), EngineVersion.VER_UE4_27);
+    var uberFunc = (FunctionExport)asset.Exports[0];
+    var beginPlayFunc = (FunctionExport)asset.Exports[1];
+    var modHubOpenedFunc = (FunctionExport)asset.Exports[2];
+    var clsExp = (ClassExport)asset.Exports[7];
+    var uberIdx = FPackageIndex.FromExport(0);
+    var clsIdx = FPackageIndex.FromExport(7);
+
+    if (uberFunc.ObjectName.ToString() != "ExecuteUbergraph_BuildInspector")
+        throw new Exception($"Expected Export 0 to be ExecuteUbergraph_BuildInspector, got {uberFunc.ObjectName}");
+    if (beginPlayFunc.ObjectName.ToString() != "ReceiveBeginPlay")
+        throw new Exception($"Expected Export 1 to be ReceiveBeginPlay, got {beginPlayFunc.ObjectName}");
+    if (modHubOpenedFunc.ObjectName.ToString() != "ModHubOpened")
+        throw new Exception($"Expected Export 2 to be ModHubOpened, got {modHubOpenedFunc.ObjectName}");
+
+    var clsGameplayStatics = EnsureClass(asset, "/Script/Engine", "GameplayStatics");
+    var cdoGameplayStatics = EnsureCdo(asset, "/Script/Engine", "GameplayStatics");
+    var clsPlayerController = EnsureClass(asset, "/Script/Engine", "PlayerController");
+    var clsController = EnsureClass(asset, "/Script/Engine", "Controller");
+    var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
+    var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+    var clsArrLib = EnsureClass(asset, "/Script/Engine", "KismetArrayLibrary");
+    var cdoArrLib = EnsureCdo(asset, "/Script/Engine", "KismetArrayLibrary");
+    var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+    var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+    var clsStrLib = EnsureClass(asset, "/Script/Engine", "KismetStringLibrary");
+    var cdoStrLib = EnsureCdo(asset, "/Script/Engine", "KismetStringLibrary");
+    var structTimerHandle = EnsureScriptStruct(asset, "/Script/Engine", "TimerHandle");
+
+    var clsFsdPC = EnsureClass(asset, "/Script/FSD", "FSDPlayerController");
+    var clsFsdPS = EnsureClass(asset, "/Script/FSD", "FSDPlayerState");
+    var clsPlayerChar = EnsureClass(asset, "/Script/FSD", "PlayerCharacter");
+    var clsPlayerCharId = EnsureClass(asset, "/Script/FSD", "PlayerCharacterID");
+    var clsPerkFuncLib = EnsureClass(asset, "/Script/FSD", "PerkFunctionLibrary");
+    var cdoPerkFuncLib = EnsureCdo(asset, "/Script/FSD", "PerkFunctionLibrary");
+    var clsPerkAsset = EnsureClass(asset, "/Script/FSD", "PerkAsset");
+    var enumUsageType = EnsureEnum(asset, "/Script/FSD", "EPerkUsageType");
+
+    var fnSetTimer = EnsureFunction(asset, clsSysLib, "K2_SetTimer");
+    var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+    var fnGetObjName = EnsureFunction(asset, clsSysLib, "GetObjectName");
+    var fnGetPlayerController = EnsureFunction(asset, clsGameplayStatics, "GetPlayerController");
+    var fnSetGenStatus = EnsureFunction(asset, clsFsdPC, "Server_SetGenerationStatus");
+    var fnGetSelectedCharId = EnsureFunction(asset, clsFsdPS, "GetSelectedCharacterID");
+    var fnGetCharEquippedPerks = EnsureFunction(asset, clsPerkFuncLib, "GetCharacterEquippedPerks");
+    var fnIsUsageType = EnsureFunction(asset, clsPerkAsset, "IsUsageType");
+    var fnGetCurrentRank = EnsureFunction(asset, clsPerkAsset, "GetCurrentRank");
+    var fnArrLen = EnsureFunction(asset, clsArrLib, "Array_Length");
+    var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
+    var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
+    var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+    var fnEqInt = EnsureFunction(asset, clsMathLib, "EqualEqual_IntInt");
+    var fnConcatStr = EnsureFunction(asset, clsStrLib, "Concat_StrStr");
+    var fnBuildStrInt = EnsureFunction(asset, clsStrLib, "BuildString_Int");
+    var fnEqStr = EnsureFunction(asset, clsStrLib, "EqualEqual_StrStr");
+
+    var objLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+    var intLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+    var strLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+
+    AddLocalProps(uberFunc,
+        MakeStructProp(asset, "L_TimerHandle", structTimerHandle, 8),
+        MakeObjectProp(asset, uberIdx, "L_LocalPC", clsPlayerController, objLocalFlags),
+        MakeObjectProp(asset, uberIdx, "L_FsdPC", clsFsdPC, objLocalFlags),
+        MakeObjectProp(asset, uberIdx, "L_LocalPS", clsFsdPS, objLocalFlags),
+        MakeObjectProp(asset, uberIdx, "L_PlayerChar", clsPlayerChar, objLocalFlags),
+        MakeObjectProp(asset, uberIdx, "L_CharID", clsPlayerCharId, objLocalFlags),
+        MakeArrayProp(asset, "L_Perks", MakeObjectProp(asset, uberIdx, "L_Perks", clsPerkAsset, objLocalFlags)),
+        MakeObjectProp(asset, uberIdx, "L_Perk", clsPerkAsset, objLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_Len", 4, intLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_Idx", 4, intLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_Pass", 4, intLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_Count", 4, intLocalFlags),
+        MakeGenericProp(asset, "IntProperty", "L_Rank", 4, intLocalFlags),
+        MakeByteProp(asset, "L_WantUsage", enumUsageType, intLocalFlags),
+        MakeBoolProp(asset, "L_Cond"),
+        MakeGenericProp(asset, "StrProperty", "L_ObjName", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_Payload", 16, strLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "L_CurState", 16, strLocalFlags));
+    uberFunc.FunctionFlags |= EFunctionFlags.FUNC_HasDefaults;
+
+    var code = uberFunc.ScriptBytecode.ToList();
+    uint off = 0;
+    uint trampOff = 0;
+    uint retOff = 0;
+    int endIdx = -1;
+    for (int i = 0; i < code.Count; i++)
+    {
+        if (code[i] is EX_Return) retOff = off;
+        if (code[i] is EX_EndOfScript)
+        {
+            endIdx = i;
+            trampOff = off;
+            break;
+        }
+        off += code[i].GetSize(asset);
+    }
+    if (endIdx < 0 || retOff == 0)
+        throw new Exception($"Unexpected ExecuteUbergraph_BuildInspector layout (endIdx={endIdx}, retOff={retOff})");
+
+    int origBeginPlayEntry;
+    if (beginPlayFunc.ScriptBytecode[0] is EX_LocalFinalFunction bpLf && bpLf.Parameters.Length == 1 && bpLf.Parameters[0] is EX_IntConst bpEp)
+        origBeginPlayEntry = bpEp.Value;
+    else
+        throw new Exception("Unexpected bytecode in ReceiveBeginPlay");
+
+    var asm = new KismetAssembler(asset);
+
+    // 1) ReceiveBeginPlay hook: arm looping 3.0s timer (initial delay 2.0s) then jump to original ReceiveBeginPlay
+    asm.Label("beginPlayHook");
+    asm.Emit(Let(Local(asset, uberIdx, "L_TimerHandle"),
+        CallOn(asset, ObjConst(cdoSysLib), fnSetTimer,
+            new EX_Self(),
+            StrConst("SyncLocalPerks"),
+            FloatConst(3.0f),
+            new EX_True(),
+            FloatConst(2.0f),
+            FloatConst(0.0f))));
+    asm.Emit(new EX_Jump { CodeOffset = (uint)origBeginPlayEntry });
+
+    // 2) SyncLocalPerks custom event & ModHubOpened immediate diff check
+    asm.Label("syncEntry");
+    asm.Emit(LetObj(Local(asset, uberIdx, "L_LocalPC"),
+        CallOn(asset, ObjConst(cdoGameplayStatics), fnGetPlayerController, new EX_Self(), new EX_IntZero())));
+    asm.Emit(LetObj(Local(asset, uberIdx, "L_FsdPC"), DynCast(clsFsdPC, Local(asset, uberIdx, "L_LocalPC"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_FsdPC"))));
+    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(LetObj(Local(asset, uberIdx, "L_LocalPS"),
+        DynCast(clsFsdPS, Ctx(asset, Local(asset, uberIdx, "L_LocalPC"), Inst(asset, clsController, "PlayerState")))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_LocalPS"))));
+    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
+
+    // Guard: never write during cave generation / late-join loading screen
+    // Allow when IsOnSpaceRig || HasGeneratedLevel (Host) || IsValid(PlayerCharacter) (Replicated to all clients once spawned)
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "IsOnSpaceRig"))));
+    asm.JumpIfNot("checkHasGen", Local(asset, uberIdx, "L_Cond"));
+    asm.Jump("syncReady");
+    asm.Label("checkHasGen");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "HasGeneratedLevel"))));
+    asm.JumpIfNot("checkPlayerChar", Local(asset, uberIdx, "L_Cond"));
+    asm.Jump("syncReady");
+    asm.Label("checkPlayerChar");
+    asm.Emit(LetObj(Local(asset, uberIdx, "L_PlayerChar"),
+        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "PlayerCharacter"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_PlayerChar"))));
+    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Label("syncReady");
+    asm.Emit(LetObj(Local(asset, uberIdx, "L_CharID"), CallOn(asset, Local(asset, uberIdx, "L_LocalPS"), fnGetSelectedCharId)));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_CharID"))));
+    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_Perks"),
+        CallOn(asset, ObjConst(cdoPerkFuncLib), fnGetCharEquippedPerks, new EX_Self(), Local(asset, uberIdx, "L_CharID"))));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Len"),
+        CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "L_Perks"))));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Count"), new EX_IntZero()));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"), StrConst("")));
+
+    // Canonical order: Pass 0 = Passive (0), Pass 1 = Active (1)
+    asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), new EX_IntZero()));
+    asm.Label("encPassLoop");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
+    asm.JumpIfNot("encFinish", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
+    asm.JumpIfNot("encWantSet", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(0)));
+    asm.Label("encWantSet");
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), new EX_IntZero()));
+    asm.Label("encItemLoop");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Idx"), Local(asset, uberIdx, "L_Len"))));
+    asm.JumpIfNot("encPassNext", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Count"), IntConst(24))));
+    asm.JumpIfNot("encFinish", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+        Local(asset, uberIdx, "L_Perks"), Local(asset, uberIdx, "L_Idx"), Local(asset, uberIdx, "L_Perk")));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_Perk"))));
+    asm.JumpIfNot("encItemNext", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        Ctx(asset, Local(asset, uberIdx, "L_Perk"), Inst(asset, clsPerkAsset, "bIsEquippable"))));
+    asm.JumpIfNot("encItemNext", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnIsUsageType, Local(asset, uberIdx, "L_WantUsage"))));
+    asm.JumpIfNot("encItemNext", Local(asset, uberIdx, "L_Cond"));
+
+    asm.Emit(Let(Local(asset, uberIdx, "L_ObjName"),
+        CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Local(asset, uberIdx, "L_Perk"))));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Rank"),
+        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnGetCurrentRank, new EX_Self())));
+
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Count"), new EX_IntZero())));
+    asm.JumpIfNot("encAppendComma", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
+        CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, StrConst("BIP1|"), Local(asset, uberIdx, "L_ObjName"))));
+    asm.Jump("encAppendRank");
+
+    asm.Label("encAppendComma");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
+        CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "L_Payload"), StrConst(","))));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
+        CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "L_Payload"), Local(asset, uberIdx, "L_ObjName"))));
+
+    asm.Label("encAppendRank");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
+        CallOn(asset, ObjConst(cdoStrLib), fnBuildStrInt,
+            Local(asset, uberIdx, "L_Payload"), StrConst(":"), Local(asset, uberIdx, "L_Rank"), StrConst(""))));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Count"),
+        CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Count"), new EX_IntOne())));
+
+    asm.Label("encItemNext");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Idx"), new EX_IntOne())));
+    asm.Jump("encItemLoop");
+    asm.Label("encPassNext");
+    asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
+    asm.Jump("encPassLoop");
+
+    asm.Label("encFinish");
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Count"), new EX_IntZero())));
+    asm.JumpIfNot("encDiffCheck", Local(asset, uberIdx, "L_Cond"));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"), StrConst("BIP1|NONE")));
+
+    asm.Label("encDiffCheck");
+    asm.Emit(Let(Local(asset, uberIdx, "L_CurState"),
+        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "LevelGenerationState"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnEqStr, Local(asset, uberIdx, "L_CurState"), Local(asset, uberIdx, "L_Payload"))));
+    asm.JumpIfNot("encSendRpc", Local(asset, uberIdx, "L_Cond"));
+    asm.Jump("syncDone");
+
+    asm.Label("encSendRpc");
+    asm.Emit(CallOn(asset, Local(asset, uberIdx, "L_FsdPC"), fnSetGenStatus,
+        Local(asset, uberIdx, "L_Payload"), FloatConst(1.0f)));
+
+    asm.Label("syncDone");
+    asm.Emit(new EX_Jump { CodeOffset = retOff });
+    asm.Emit(new EX_EndOfScript());
+
+    var appended = asm.Build(trampOff);
+    uint beginPlayHookOff = asm.GetLabelOffset("beginPlayHook");
+    uint syncEntryOff = asm.GetLabelOffset("syncEntry");
+
+    // Replace old EX_EndOfScript with appended instructions (already terminated by EX_EndOfScript)
+    code.RemoveAt(endIdx);
+    code.InsertRange(endIdx, appended);
+    uberFunc.ScriptBytecode = code.ToArray();
+
+    // Redirect ReceiveBeginPlay -> beginPlayHook, ModHubOpened -> syncEntry
+    ((EX_IntConst)((EX_LocalFinalFunction)beginPlayFunc.ScriptBytecode[0]).Parameters[0]).Value = (int)beginPlayHookOff;
+    if (modHubOpenedFunc.ScriptBytecode[0] is EX_LocalFinalFunction mhoLf && mhoLf.Parameters.Length == 1 && mhoLf.Parameters[0] is EX_IntConst mhoEp)
+        mhoEp.Value = (int)syncEntryOff;
+    else
+        throw new Exception("Unexpected bytecode in ModHubOpened");
+
+    AddCustomEvent(asset, clsExp, modHubOpenedFunc, clsIdx, uberIdx, "SyncLocalPerks", syncEntryOff);
+
+    if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structTimerHandle.Index))
+        uberFunc.SerializationBeforeSerializationDependencies.Add(structTimerHandle);
+    SyncFunctionDeps(uberFunc,
+        clsGameplayStatics, cdoGameplayStatics, clsPlayerController, clsController,
+        clsSysLib, cdoSysLib, clsArrLib, cdoArrLib, clsMathLib, cdoMathLib, clsStrLib, cdoStrLib, structTimerHandle,
+        clsFsdPC, clsFsdPS, clsPlayerChar, clsPlayerCharId, clsPerkFuncLib, cdoPerkFuncLib, clsPerkAsset, enumUsageType,
+        fnSetTimer, fnIsValid, fnGetObjName, fnGetPlayerController, fnSetGenStatus, fnGetSelectedCharId,
+        fnGetCharEquippedPerks, fnIsUsageType, fnGetCurrentRank, fnArrLen, fnArrGet, fnAddInt, fnLessInt, fnEqInt,
+        fnConcatStr, fnBuildStrInt, fnEqStr);
+
+    foreach (var n in new[] { "StructProperty", "ArrayProperty", "ByteProperty", "StrProperty", "IntProperty", "BoolProperty", "ObjectProperty", "TimerHandle" })
+        asset.AddNameReference(FString.FromString(n));
+
+    string outPath = Path.Combine(outDir, "BuildInspector.uasset");
+    asset.Write(outPath);
+    Console.WriteLine($"Wrote {outPath} (beginPlayHook=@{beginPlayHookOff}, SyncLocalPerks=@{syncEntryOff})");
 }
 
 static void SyncFunctionDeps(FunctionExport func, params FPackageIndex[] deps)

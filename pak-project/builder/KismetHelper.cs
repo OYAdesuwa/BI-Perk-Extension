@@ -321,6 +321,66 @@ public static class AssetHelpers
         return destructIdx;
     }
 
+    public static FPackageIndex AddCustomEvent(
+        UAsset asset, ClassExport clsExp, FunctionExport templateFunc,
+        FPackageIndex clsIdx, FPackageIndex uberIdx, string eventName, uint entryOffset)
+    {
+        var customFunc = new FunctionExport(asset, Array.Empty<byte>())
+        {
+            ObjectName = FName.FromString(asset, eventName),
+            OuterIndex = clsIdx,
+            ClassIndex = templateFunc.ClassIndex,
+            SuperIndex = new FPackageIndex(0),
+            TemplateIndex = templateFunc.TemplateIndex,
+            ObjectFlags = templateFunc.ObjectFlags,
+            bForcedExport = templateFunc.bForcedExport,
+            bNotForClient = templateFunc.bNotForClient,
+            bNotForServer = templateFunc.bNotForServer,
+            PackageGuid = Guid.Empty,
+            PackageFlags = templateFunc.PackageFlags,
+            bNotAlwaysLoadedForEditorGame = templateFunc.bNotAlwaysLoadedForEditorGame,
+            bIsAsset = false,
+            Field = new UField(),
+            SuperStruct = new FPackageIndex(0),
+            Children = Array.Empty<FPackageIndex>(),
+            LoadedProperties = Array.Empty<FProperty>(),
+            FunctionFlags = templateFunc.FunctionFlags,
+            Data = new List<PropertyData>(),
+            ScriptBytecode = new KismetExpression[]
+            {
+                new EX_LocalFinalFunction
+                {
+                    StackNode = uberIdx,
+                    Parameters = new KismetExpression[] { new EX_IntConst { Value = (int)entryOffset } }
+                },
+                new EX_Return { ReturnExpression = new EX_Nothing() },
+                new EX_EndOfScript()
+            },
+            CreateBeforeCreateDependencies = new List<FPackageIndex> { clsIdx },
+            SerializationBeforeCreateDependencies = new List<FPackageIndex>(),
+            CreateBeforeSerializationDependencies = new List<FPackageIndex> { uberIdx },
+            SerializationBeforeSerializationDependencies = new List<FPackageIndex>(),
+            Extras = templateFunc.Extras != null && templateFunc.Extras.Length == 8
+                ? (byte[])templateFunc.Extras.Clone()
+                : new byte[8],
+            ObjectGuid = null
+        };
+
+        asset.Exports.Add(customFunc);
+        var funcIdx = FPackageIndex.FromExport(asset.Exports.Count - 1);
+
+        var children = clsExp.Children?.ToList() ?? new List<FPackageIndex>();
+        children.Insert(0, funcIdx);
+        clsExp.Children = children.ToArray();
+
+        clsExp.FuncMap.Add(FName.FromString(asset, eventName), funcIdx);
+
+        if (!clsExp.CreateBeforeSerializationDependencies.Any(x => x.Index == funcIdx.Index))
+            clsExp.CreateBeforeSerializationDependencies.Add(funcIdx);
+
+        return funcIdx;
+    }
+
     public static void AddLocalProps(FunctionExport func, params FProperty[] props)
     {
         var list = func.LoadedProperties?.ToList() ?? new List<FProperty>();
