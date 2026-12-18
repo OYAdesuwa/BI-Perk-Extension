@@ -6,7 +6,7 @@
 
 > [!IMPORTANT]
 > **安装前提**：
-> 1. 需要前置 **[Mod Hub](https://mod.io/g/drg/m/mod-hub)**（按 `H` 打开配置页），**不支持 Unified UI**（两者互斥）；
+> 1. 需要前置 **[Mod Hub](https://mod.io/g/drg/m/mod-hub)**（按 `H` 打开配置页）；
 > 2. 请**停用原版 Build Inspector**，避免相同资产路径冲突。
 
 > 本项目**基于 AssemblyStorm 创作的 Build Inspector 开发**（MIT 许可），是其衍生附加组件。
@@ -41,7 +41,7 @@
 
 ### 方式一：mod.io / MintCat（推荐）
 
-1. 确保已安装并启用前置模组 **[Mod Hub](https://mod.io/g/drg/m/mod-hub)**（请勿同时启用 Unified UI）；
+1. 确保已安装并启用前置模组 **[Mod Hub](https://mod.io/g/drg/m/mod-hub)**；
 2. 停用/取消订阅原版 **Build Inspector**；
 3. 订阅或导入 [Better Build Inspector](https://mod.io/g/drg/m/better-build-inspector) 的 `BIPerkExtension.zip` / `BIPerkExtension.pak` 并启用，重启一次游戏生效。
 
@@ -95,7 +95,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "pak-project/Build-Pak.ps1"
 
 ## 已知限制
 
-- 本模组依赖 **Mod Hub**，不支持 **Unified UI**；
 - 未安装本模组的队友在客机视角下受原版复制机制限制无法显示完整特长；
 - 队友使用自定义特长 Mod 时，本机缺少对应资源会导致个别图标缺失；
 - 若崩溃提示 `Streamline/DLSSG present failed`，属 NVIDIA DLSS 帧生成问题，与本模组无关。
