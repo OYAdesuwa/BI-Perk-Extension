@@ -54,6 +54,12 @@ public static class AssetHelpers
     public static FPackageIndex EnsureWidgetBpClass(UAsset asset, string assetPath, string className)
         => EnsureImport(asset, "/Script/UMG", "WidgetBlueprintGeneratedClass", className, EnsurePackage(asset, assetPath));
 
+    public static FPackageIndex EnsureBpClass(UAsset asset, string assetPath, string className)
+        => EnsureImport(asset, "/Script/Engine", "BlueprintGeneratedClass", className, EnsurePackage(asset, assetPath));
+
+    public static FPackageIndex EnsureBpCdo(UAsset asset, string assetPath, string className)
+        => EnsureImport(asset, assetPath, className, "Default__" + className, EnsurePackage(asset, assetPath));
+
     public static KismetPropertyPointer EmptyRValue()
         => new KismetPropertyPointer(new FFieldPath(Array.Empty<FName>(), new FPackageIndex(0)));
 
@@ -107,6 +113,119 @@ public static class AssetHelpers
             }
         };
 
+    public static EX_StructConst KeyConst(UAsset asset, FPackageIndex structKey, string keyName)
+        => new EX_StructConst
+        {
+            Struct = structKey,
+            StructSize = 24,
+            Value = new KismetExpression[]
+            {
+                NameConst(asset, keyName)
+            }
+        };
+
+    public static void SyncFunctionDeps(FunctionExport func, params FPackageIndex[] deps)
+    {
+        foreach (var d in deps)
+        {
+            if (!func.CreateBeforeSerializationDependencies.Any(x => x.Index == d.Index))
+                func.CreateBeforeSerializationDependencies.Add(d);
+        }
+    }
+
+    public static void SyncExportDeps(Export exp, params FPackageIndex[] deps)
+    {
+        foreach (var d in deps)
+        {
+            if (!exp.CreateBeforeSerializationDependencies.Any(x => x.Index == d.Index))
+                exp.CreateBeforeSerializationDependencies.Add(d);
+        }
+    }
+
+    public static void FixFuncMap(UAsset asset, ClassExport clsExp, string oldName, string newName)
+    {
+        if (clsExp.FuncMap == null) return;
+        for (int i = 0; i < clsExp.FuncMap.Count; i++)
+        {
+            if (clsExp.FuncMap.Keys.ElementAt(i).ToString() == oldName)
+            {
+                var val = clsExp.FuncMap[i];
+                clsExp.FuncMap.RemoveAt(i);
+                clsExp.FuncMap.Insert(i, FName.FromString(asset, newName), val);
+                return;
+            }
+        }
+    }
+
+    public static void SyncCreateDeps(Export exp, FPackageIndex clsIdx, FPackageIndex templateIdx)
+    {
+        if (!exp.SerializationBeforeCreateDependencies.Any(x => x.Index == clsIdx.Index))
+            exp.SerializationBeforeCreateDependencies.Add(clsIdx);
+        if (!exp.SerializationBeforeCreateDependencies.Any(x => x.Index == templateIdx.Index))
+            exp.SerializationBeforeCreateDependencies.Add(templateIdx);
+    }
+
+    // Shared 3-pass perk classifier: Pass 0 = Passive, Pass 1 = Active, Pass 2 = Season 7 Proficiency
+    // Jumps to skipLabel if localPerk does not belong to localPass.
+    public static void EmitPerkMatchesPass(
+        UAsset asset, KismetAssembler asm, FPackageIndex uberIdx,
+        FPackageIndex cdoSysLib, FPackageIndex fnGetObjName,
+        FPackageIndex cdoStrLib, FPackageIndex fnStartsWith,
+        FPackageIndex cdoMathLib, FPackageIndex fnEqInt,
+        FPackageIndex fnIsUsageType,
+        string localPerk, string localPass, string localObjName, string localIsProf, string localCond,
+        string prefix, string skipLabel)
+    {
+        asm.Emit(Let(Local(asset, uberIdx, localObjName),
+            CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Local(asset, uberIdx, localPerk))));
+        asm.Emit(LetBool(Local(asset, uberIdx, localIsProf),
+            CallOn(asset, ObjConst(cdoStrLib), fnStartsWith,
+                Local(asset, uberIdx, localObjName), StrConst("Proficiency_"), ByteConst(1))));
+        asm.JumpIfNot(prefix + "_chkU", Local(asset, uberIdx, localIsProf));
+        asm.Jump(prefix + "_match");
+
+        asm.Label(prefix + "_chkU");
+        asm.Emit(LetBool(Local(asset, uberIdx, localCond),
+            CallOn(asset, Local(asset, uberIdx, localPerk), fnIsUsageType, ByteConst(0))));
+        asm.JumpIfNot(prefix + "_chkA", Local(asset, uberIdx, localCond));
+        asm.Jump(prefix + "_match");
+        asm.Label(prefix + "_chkA");
+        asm.Emit(LetBool(Local(asset, uberIdx, localCond),
+            CallOn(asset, Local(asset, uberIdx, localPerk), fnIsUsageType, ByteConst(1))));
+        asm.JumpIfNot(prefix + "_markP", Local(asset, uberIdx, localCond));
+        asm.Jump(prefix + "_match");
+        asm.Label(prefix + "_markP");
+        asm.Emit(LetBool(Local(asset, uberIdx, localIsProf), new EX_True()));
+
+        asm.Label(prefix + "_match");
+        // Pass 2 -> requires localIsProf == true
+        asm.Emit(LetBool(Local(asset, uberIdx, localCond),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, localPass), IntConst(2))));
+        asm.JumpIfNot(prefix + "_notP2", Local(asset, uberIdx, localCond));
+        asm.JumpIfNot(skipLabel, Local(asset, uberIdx, localIsProf));
+        asm.Jump(prefix + "_ok");
+
+        // Pass 0 or 1 -> requires !localIsProf and IsUsageType(Pass)
+        asm.Label(prefix + "_notP2");
+        asm.JumpIfNot(prefix + "_notProf", Local(asset, uberIdx, localIsProf));
+        asm.Jump(skipLabel);
+        asm.Label(prefix + "_notProf");
+        asm.Emit(LetBool(Local(asset, uberIdx, localCond),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, localPass), new EX_IntZero())));
+        asm.JumpIfNot(prefix + "_wantAct", Local(asset, uberIdx, localCond));
+        asm.Emit(LetBool(Local(asset, uberIdx, localCond),
+            CallOn(asset, Local(asset, uberIdx, localPerk), fnIsUsageType, ByteConst(0))));
+        asm.JumpIfNot(skipLabel, Local(asset, uberIdx, localCond));
+        asm.Jump(prefix + "_ok");
+
+        asm.Label(prefix + "_wantAct");
+        asm.Emit(LetBool(Local(asset, uberIdx, localCond),
+            CallOn(asset, Local(asset, uberIdx, localPerk), fnIsUsageType, ByteConst(1))));
+        asm.JumpIfNot(skipLabel, Local(asset, uberIdx, localCond));
+
+        asm.Label(prefix + "_ok");
+    }
+
     public static EX_FinalFunction CallStatic(FPackageIndex funcImp, params KismetExpression[] args)
         => new EX_FinalFunction { StackNode = funcImp, Parameters = args };
 
@@ -148,6 +267,15 @@ public static class AssetHelpers
             EnumType = FName.FromString(asset, enumType),
             EnumValue = FName.FromString(asset, enumValue)
         };
+    }
+
+    public static void SetTextFontSize(UAsset asset, NormalExport textExp, int fontSize)
+    {
+        var fontProp = textExp.Data.FirstOrDefault(p => p.Name.ToString() == "Font") as StructPropertyData;
+        if (fontProp == null) return;
+        var sizeProp = fontProp.Value.FirstOrDefault(p => p.Name.ToString() == "Size") as IntPropertyData;
+        if (sizeProp != null) sizeProp.Value = fontSize;
+        else fontProp.Value.Add(new IntPropertyData(FName.FromString(asset, "Size")) { Value = fontSize });
     }
 
     public static FObjectProperty MakeObjectProp(UAsset asset, FPackageIndex owner, string name, FPackageIndex propClass,

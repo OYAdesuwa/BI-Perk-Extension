@@ -1,0 +1,1070 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UAssetAPI;
+using UAssetAPI.ExportTypes;
+using UAssetAPI.FieldTypes;
+using UAssetAPI.Kismet.Bytecode;
+using UAssetAPI.Kismet.Bytecode.Expressions;
+using UAssetAPI.PropertyTypes.Objects;
+using UAssetAPI.PropertyTypes.Structs;
+using UAssetAPI.UnrealTypes;
+using static BiBuilder.AssetHelpers;
+
+namespace BiBuilder;
+
+public static class LoadoutUiBuilder
+{
+    // =========================================================================
+    // 1. BuildCodeLabel.uasset (cloned from ItemTooltip.uasset -> minimal clean label)
+    //    Displays Overclock Name + Build Code (e.g. "转轮过载\n32221") directly under Overclock icon
+    // =========================================================================
+    public static void BuildCodeLabel(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "ItemTooltip.uasset"), EngineVersion.VER_UE4_27);
+        asset.FolderName = FString.FromString("/Game/_AssemblyStorm/BuildInspector/BuildCodeLabel");
+        asset.PackageGuid = Guid.NewGuid();
+
+        var uberFunc = (FunctionExport)asset.Exports[0];
+        var clsExp = (ClassExport)asset.Exports[2];
+        var cdoExp = (NormalExport)asset.Exports[3];
+        uberFunc.ObjectName = FName.FromString(asset, "ExecuteUbergraph_BuildCodeLabel");
+        clsExp.ObjectName = FName.FromString(asset, "BuildCodeLabel_C");
+        cdoExp.ObjectName = FName.FromString(asset, "Default__BuildCodeLabel_C");
+        FixFuncMap(asset, clsExp, "ExecuteUbergraph_ItemTooltip", "ExecuteUbergraph_BuildCodeLabel");
+
+        EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
+        EnsureScriptStruct(asset, "/Script/SlateCore", "SlateColor");
+        EnsureEnum(asset, "/Script/SlateCore", "EHorizontalAlignment");
+
+        // RootWidget = Border_3 (idx 6) -> BorderSlot_0 (idx 7) -> TextBlockName (idx 21)
+        // Zero OuterIndex changes!
+        var widgetTree = (NormalExport)asset.Exports[25];
+        SetPropertyValue(widgetTree, "RootWidget", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(6); return true; },
+            () => new ObjectPropertyData(FName.FromString(asset, "RootWidget")) { Value = FPackageIndex.FromExport(6) });
+
+        var border = (NormalExport)asset.Exports[6];
+        border.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "Background" or "BrushColor" or "Padding");
+        border.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.0f, 0.0f, 0.0f, 0.0f));
+        border.Data.Add(MakeMarginProp(asset, "Padding", 2f, 1f, 2f, 3f));
+
+        var borderSlot = (NormalExport)asset.Exports[7];
+        SetPropertyValue(borderSlot, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(21); return true; },
+            () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(21) });
+        borderSlot.Data.RemoveAll(p => p.Name.ToString() == "HorizontalAlignment");
+        borderSlot.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Right"));
+
+        var textLbl = (NormalExport)asset.Exports[21];
+        textLbl.Data.RemoveAll(p => p.Name.ToString() is "Visibility" or "ColorAndOpacity");
+        textLbl.Data.Add(MakeSlateColorProp(asset, "ColorAndOpacity", 0.96f, 0.94f, 0.88f, 1.0f));
+        SetPropertyValue(textLbl, "Slot", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(7); return true; },
+            () => new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(7) });
+        SetTextFontSize(asset, textLbl, 13);
+
+        var clsTextLib = EnsureClass(asset, "/Script/Engine", "KismetTextLibrary");
+        var cdoTextLib = EnsureCdo(asset, "/Script/Engine", "KismetTextLibrary");
+        var fnConvStrToText = EnsureFunction(asset, clsTextLib, "Conv_StringToText");
+        var clsSettingsSave = EnsureBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/BI_SettingsSave", "BI_SettingsSave_C");
+        var clsStateMgr = EnsureBpClass(asset, "/Game/_Interop/StateManager/StateManager", "StateManager_C");
+        var cdoStateMgr = EnsureBpCdo(asset, "/Game/_Interop/StateManager/StateManager", "StateManager_C");
+        var fnGetState = EnsureFunction(asset, clsStateMgr, "GetGameInstanceState");
+        var fnRegState = EnsureFunction(asset, clsStateMgr, "RegisterGameInstanceState");
+        var clsGameplayStatics = EnsureClass(asset, "/Script/Engine", "GameplayStatics");
+        var cdoGameplayStatics = EnsureCdo(asset, "/Script/Engine", "GameplayStatics");
+        var fnLoadGame = EnsureFunction(asset, clsGameplayStatics, "LoadGameFromSlot");
+        var fnCreateSave = EnsureFunction(asset, clsGameplayStatics, "CreateSaveGameObject");
+        var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
+        var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+        var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+        var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+        var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+        var fnMulF = EnsureFunction(asset, clsMathLib, "Multiply_FloatFloat");
+        var fnAddF = EnsureFunction(asset, clsMathLib, "Add_FloatFloat");
+        var fnMakeColor = EnsureFunction(asset, clsMathLib, "MakeColor");
+        var clsUserWidget = EnsureClass(asset, "/Script/UMG", "UserWidget");
+        var fnSetColorAndOpacity = EnsureFunction(asset, clsUserWidget, "SetColorAndOpacity");
+        var clsObject = EnsureClass(asset, "/Script/CoreUObject", "Object");
+        var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
+
+        var clsIdx = FPackageIndex.FromExport(2);
+        var uberIdx = FPackageIndex.FromExport(0);
+        var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var editStrFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+
+        var clsProps = clsExp.LoadedProperties.Where(p => p.Name.ToString() is not ("Item" or "TextBlockDescription")).ToList();
+        clsProps.Add(MakeGenericProp(asset, "StrProperty", "LabelText", 16, editStrFlags));
+        clsExp.LoadedProperties = clsProps.ToArray();
+
+        var entryPointProp = uberFunc.LoadedProperties.First(p => p.Name.ToString() == "EntryPoint");
+        uberFunc.LoadedProperties = new FProperty[]
+        {
+            entryPointProp,
+            MakeObjectProp(asset, uberIdx, "B_BaseObj", clsObject, objFlags),
+            MakeObjectProp(asset, uberIdx, "B_Settings", clsSettingsSave, objFlags),
+            MakeBoolProp(asset, "B_Cond"),
+            MakeGenericProp(asset, "FloatProperty", "B_R", 4, objFlags),
+            MakeGenericProp(asset, "FloatProperty", "B_G", 4, objFlags),
+            MakeGenericProp(asset, "FloatProperty", "B_B", 4, objFlags),
+            MakeStructProp(asset, "B_Col", structLinearColor, 16),
+            MakeGenericProp(asset, "TextProperty", "Temp_Text", 24, EPropertyFlags.CPF_None),
+        };
+        uberFunc.FunctionFlags |= EFunctionFlags.FUNC_HasDefaults;
+
+        var asm = new KismetAssembler(asset);
+        asm.Emit(CompJump(Local(asset, uberIdx, "EntryPoint")));
+        asm.Label("entry10");
+        asm.Emit(Let(Local(asset, uberIdx, "Temp_Text"),
+            CallOn(asset, ObjConst(cdoTextLib), fnConvStrToText, Inst(asset, clsIdx, "LabelText"))));
+        asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "TextBlockName"), "SetText", Local(asset, uberIdx, "Temp_Text")));
+        SettingsBuilder.EmitEnsureSettings(asset, asm, uberIdx, cdoStateMgr, fnGetState, fnRegState,
+            cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, clsSettingsSave,
+            "B_BaseObj", "B_Settings", "B_Cond", "bcSet");
+        asm.Emit(LetBool(Local(asset, uberIdx, "B_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "B_Settings"))));
+        asm.JumpIfNot("bcDone", Local(asset, uberIdx, "B_Cond"));
+        SettingsBuilder.EmitComputeMappedColor(asset, asm, uberIdx, cdoMathLib, fnMulF, fnAddF, fnMakeColor,
+            Ctx(asset, Local(asset, uberIdx, "B_Settings"), Inst(asset, clsSettingsSave, "AccentR")),
+            Ctx(asset, Local(asset, uberIdx, "B_Settings"), Inst(asset, clsSettingsSave, "AccentG")),
+            Ctx(asset, Local(asset, uberIdx, "B_Settings"), Inst(asset, clsSettingsSave, "AccentB")),
+            0.0f, 1.0f, 1.0f,
+            "B_R", "B_G", "B_B", "B_Col");
+        asm.Emit(CallOn(asset, new EX_Self(), fnSetColorAndOpacity, Local(asset, uberIdx, "B_Col")));
+        asm.Label("bcDone");
+        asm.Emit(Ret(new EX_Nothing()));
+        asm.Emit(new EX_EndOfScript());
+
+        uberFunc.ScriptBytecode = asm.Build();
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structLinearColor.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structLinearColor);
+        SyncFunctionDeps(uberFunc, cdoTextLib, fnConvStrToText, clsSettingsSave, clsStateMgr, cdoStateMgr, fnGetState, fnRegState,
+            cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, cdoMathLib, fnMulF, fnAddF, fnMakeColor,
+            clsUserWidget, fnSetColorAndOpacity, clsObject, structLinearColor);
+
+        foreach (var n in new[] { "BoolProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "StructProperty", "LinearColor", "SlateColor", "Margin", "ByteProperty", "EHorizontalAlignment", "HAlign_Right" })
+            asset.AddNameReference(FString.FromString(n));
+
+        string outPath = Path.Combine(outDir, "BuildCodeLabel.uasset");
+        asset.Write(outPath);
+        Console.WriteLine($"Wrote {outPath}");
+    }
+
+    // =========================================================================
+    // 1b. LoadoutPlayerHeader.uasset (refined 16pt player name typography)
+    // =========================================================================
+    public static void BuildLoadoutPlayerHeader(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "LoadoutPlayerHeader.uasset"), EngineVersion.VER_UE4_27);
+        var nameText = (NormalExport)asset.Exports[16];
+        SetTextFontSize(asset, nameText, 16);
+
+        string outPath = Path.Combine(outDir, "LoadoutPlayerHeader.uasset");
+        asset.Write(outPath);
+        Console.WriteLine($"Wrote {outPath}");
+    }
+
+    // =========================================================================
+    // 2. LoadoutUpgrade.uasset (high-contrast Equipped highlight + dimmed unequipped + Destruct tooltip cleanup)
+    // =========================================================================
+    public static void BuildLoadoutUpgrade(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "LoadoutUpgrade.uasset"), EngineVersion.VER_UE4_27);
+        var uberFunc = (FunctionExport)asset.Exports[0];
+        var constructFunc = (FunctionExport)asset.Exports[1];
+        var clsExp = (ClassExport)asset.Exports[2];
+        var uberIdx = FPackageIndex.FromExport(0);
+        var clsIdx = FPackageIndex.FromExport(2);
+
+        var clsWidget = EnsureClass(asset, "/Script/UMG", "Widget");
+        var clsUserWidget = EnsureClass(asset, "/Script/UMG", "UserWidget");
+        var clsBorder = EnsureClass(asset, "/Script/UMG", "Border");
+        var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
+
+        var fnSetBrushColor = EnsureFunction(asset, clsBorder, "SetBrushColor");
+        var fnSetRenderOpacity = EnsureFunction(asset, clsWidget, "SetRenderOpacity");
+        var fnSetToolTip = EnsureFunction(asset, clsWidget, "SetToolTip");
+
+        // Zero-offset patch: redirect @561 (EX_Jump -> 661) to our highlight hook right before EX_EndOfScript
+        var code = uberFunc.ScriptBytecode.ToList();
+        int idx561 = -1;
+        int endIdx = -1;
+        uint off = 0;
+        uint trampOff = 0;
+        uint retOff = 0;
+        for (int i = 0; i < code.Count; i++)
+        {
+            if (off == 561) idx561 = i;
+            if (code[i] is EX_Return) retOff = off;
+            if (code[i] is EX_EndOfScript)
+            {
+                endIdx = i;
+                trampOff = off;
+                break;
+            }
+            off += code[i].GetSize(asset);
+        }
+        if (idx561 < 0 || endIdx < 0 || code[idx561] is not EX_Jump jmp561)
+            throw new Exception($"Unexpected LoadoutUpgrade layout (idx561={idx561}, endIdx={endIdx})");
+
+        var asm = new KismetAssembler(asset);
+        asm.Label("highlightHook");
+        asm.JumpIfNot("dimUnequipped", Inst(asset, clsIdx, "Equipped"));
+        // Equipped = bright gold frame + vivid amber-gold fill + full opacity
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_0"), fnSetBrushColor,
+            LinearColorConst(structLinearColor, 0.98f, 0.90f, 0.42f, 1.0f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "BorderBackground"), fnSetBrushColor,
+            LinearColorConst(structLinearColor, 0.92f, 0.68f, 0.06f, 1.0f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_126"), fnSetRenderOpacity, FloatConst(1.0f)));
+        asm.Emit(new EX_Jump { CodeOffset = retOff });
+
+        asm.Label("dimUnequipped");
+        // Unequipped (full grid mode) = dark low-contrast recessed tile
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_0"), fnSetBrushColor,
+            LinearColorConst(structLinearColor, 0.04f, 0.05f, 0.065f, 0.50f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "BorderBackground"), fnSetBrushColor,
+            LinearColorConst(structLinearColor, 0.07f, 0.085f, 0.11f, 0.48f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_126"), fnSetRenderOpacity, FloatConst(0.36f)));
+        asm.Emit(new EX_Jump { CodeOffset = retOff });
+
+        // Event Destruct: clear tooltip so closing overlay never leaves a stuck Slate tooltip
+        asm.Label("onDestruct");
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_126"), fnSetToolTip, new EX_NoObject()));
+        asm.Emit(new EX_Jump { CodeOffset = retOff });
+        asm.Emit(new EX_EndOfScript());
+
+        var appended = asm.Build(trampOff);
+        uint hookOff = asm.GetLabelOffset("highlightHook");
+        uint destructOff = asm.GetLabelOffset("onDestruct");
+
+        jmp561.CodeOffset = hookOff;
+        code.RemoveAt(endIdx);
+        code.InsertRange(endIdx, appended);
+        uberFunc.ScriptBytecode = code.ToArray();
+
+        AddEventDestruct(asset, clsExp, constructFunc, clsIdx, uberIdx, clsUserWidget, destructOff);
+        SyncFunctionDeps(uberFunc, structLinearColor, fnSetBrushColor, fnSetRenderOpacity, fnSetToolTip);
+
+        string outPath = Path.Combine(outDir, "LoadoutUpgrade.uasset");
+        asset.Write(outPath);
+        Console.WriteLine($"Wrote {outPath} (hook=@{hookOff}, destruct=@{destructOff})");
+    }
+
+    // =========================================================================
+    // 3. LoadoutWeapon.uasset
+    //    - Translucent CS2 glass inner cell border
+    //    - Dynamic tier build code (e.g. "转轮过载\n32221") on Primary/Secondary (bShowBuildCode=true)
+    //    - Compact mode (bCompactMode=true): renders only equipped upgrades in 1~2 neat rows
+    // =========================================================================
+    public static void BuildLoadoutWeapon(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "LoadoutWeapon.uasset"), EngineVersion.VER_UE4_27);
+        var uberFunc = (FunctionExport)asset.Exports[0];
+        var clsExp = (ClassExport)asset.Exports[2];
+        var uberIdx = FPackageIndex.FromExport(0);
+        var clsIdx = FPackageIndex.FromExport(2);
+
+        // Style Border_0 (Export 4) with ultra-light translucent inner card backing (0.18 alpha) so Aurora gradient shines through
+        var border0 = (NormalExport)asset.Exports[4];
+        border0.Data.RemoveAll(p => p.Name.ToString() == "BrushColor");
+        border0.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.02f, 0.03f, 0.06f, 0.18f));
+
+        // Add bCompactMode and bShowBuildCode properties to LoadoutWeapon_C
+        var editBoolFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor;
+        var clsProps = clsExp.LoadedProperties.ToList();
+        clsProps.Add(MakeBoolProp(asset, "bCompactMode", editBoolFlags));
+        clsProps.Add(MakeBoolProp(asset, "bShowBuildCode", editBoolFlags));
+        clsExp.LoadedProperties = clsProps.ToArray();
+
+        var clsItemUpgrade = EnsureClass(asset, "/Script/FSD", "ItemUpgrade");
+        var cdoItemUpgrade = EnsureCdo(asset, "/Script/FSD", "ItemUpgrade");
+        var clsUpgradableGear = EnsureClass(asset, "/Script/FSD", "UpgradableGearComponent");
+        var structUpgradeTier = EnsureScriptStruct(asset, "/Script/FSD", "UpgradeTier");
+        var structBiItem = EnsureImport(asset, "/Script/Engine", "UserDefinedStruct", "BI_Item",
+            EnsurePackage(asset, "/Game/_AssemblyStorm/BuildInspector/Build/BI_Item"));
+        var clsBuildCodeLabel = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/BuildCodeLabel", "BuildCodeLabel_C");
+        var clsUpgradeTierWidget = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/LoadoutUpgradeTier", "LoadoutUpgradeTier_C");
+        var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
+        var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+        var clsArrLib = EnsureClass(asset, "/Script/Engine", "KismetArrayLibrary");
+        var cdoArrLib = EnsureCdo(asset, "/Script/Engine", "KismetArrayLibrary");
+        var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+        var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+        var clsStrLib = EnsureClass(asset, "/Script/Engine", "KismetStringLibrary");
+        var cdoStrLib = EnsureCdo(asset, "/Script/Engine", "KismetStringLibrary");
+        var clsTextLib = EnsureClass(asset, "/Script/Engine", "KismetTextLibrary");
+        var cdoTextLib = EnsureCdo(asset, "/Script/Engine", "KismetTextLibrary");
+        var clsWidgetBpLib = EnsureClass(asset, "/Script/UMG", "WidgetBlueprintLibrary");
+        var cdoWidgetBpLib = EnsureCdo(asset, "/Script/UMG", "WidgetBlueprintLibrary");
+        var clsVBox = EnsureClass(asset, "/Script/UMG", "VerticalBox");
+        var clsVBoxSlot = EnsureClass(asset, "/Script/UMG", "VerticalBoxSlot");
+        var clsActor = EnsureClass(asset, "/Script/Engine", "Actor");
+        var clsItemId = EnsureClass(asset, "/Script/FSD", "ItemID");
+
+        var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+        var fnSetStrProp = EnsureFunction(asset, clsSysLib, "SetStringPropertyByName");
+        var fnSetBoolProp = EnsureFunction(asset, clsSysLib, "SetBoolPropertyByName");
+        var fnSetStructProp = EnsureFunction(asset, clsSysLib, "SetStructurePropertyByName");
+        var fnSetArrProp = EnsureFunction(asset, clsArrLib, "SetArrayPropertyByName");
+        var fnGetUpgradeName = EnsureFunction(asset, clsItemUpgrade, "GetUpgradeName");
+        var fnConvTextToStr = EnsureFunction(asset, clsTextLib, "Conv_TextToString");
+        var fnArrLen = EnsureFunction(asset, clsArrLib, "Array_Length");
+        var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
+        var fnArrAdd = EnsureFunction(asset, clsArrLib, "Array_Add");
+        var fnArrClear = EnsureFunction(asset, clsArrLib, "Array_Clear");
+        var fnArrContains = EnsureFunction(asset, clsArrLib, "Array_Contains");
+        var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
+        var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+        var fnGreaterInt = EnsureFunction(asset, clsMathLib, "Greater_IntInt");
+        var fnGreaterEqInt = EnsureFunction(asset, clsMathLib, "GreaterEqual_IntInt");
+        var fnConcatStr = EnsureFunction(asset, clsStrLib, "Concat_StrStr");
+        var fnBuildStrInt = EnsureFunction(asset, clsStrLib, "BuildString_Int");
+        var fnCreateWidget = EnsureFunction(asset, clsWidgetBpLib, "Create");
+        var fnAddChildToVBox = EnsureFunction(asset, clsVBox, "AddChildToVerticalBox");
+        var fnGetItem = EnsureFunction(asset, clsItemId, "GetItem");
+        var fnGetCompByClass = EnsureFunction(asset, clsActor, "GetComponentByClass");
+
+        var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var widgetFlags = objFlags | EPropertyFlags.CPF_InstancedReference;
+        var intFlags = objFlags;
+        var strFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+
+        AddLocalProps(uberFunc,
+            MakeObjectProp(asset, uberIdx, "W_ItemActor", clsActor, objFlags),
+            MakeObjectProp(asset, uberIdx, "W_GearComp", clsUpgradableGear, widgetFlags),
+            MakeStructProp(asset, "W_Tier", structUpgradeTier, 24),
+            MakeObjectProp(asset, uberIdx, "W_Upg", clsItemUpgrade, objFlags),
+            MakeObjectProp(asset, uberIdx, "W_OC", clsItemUpgrade, objFlags),
+            MakeArrayProp(asset, "W_EqList", MakeObjectProp(asset, uberIdx, "W_EqList", clsItemUpgrade, objFlags)),
+            MakeArrayProp(asset, "W_RowList", MakeObjectProp(asset, uberIdx, "W_RowList", clsItemUpgrade, objFlags)),
+            MakeObjectProp(asset, uberIdx, "W_CodeLbl", clsBuildCodeLabel, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "W_TierWidget", clsUpgradeTierWidget, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "W_VSlot", clsVBoxSlot, widgetFlags),
+            MakeGenericProp(asset, "IntProperty", "W_TierLen", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_TIdx", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_ULen", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_UIdx", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_Digit", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_DummyIdx", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_EqLen", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_RowCnt", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "W_TierCnt", 4, intFlags),
+            MakeBoolProp(asset, "W_Cond"),
+            MakeBoolProp(asset, "W_Found"),
+            MakeGenericProp(asset, "StrProperty", "W_BuildCode", 16, strFlags),
+            MakeGenericProp(asset, "StrProperty", "W_TierCode", 16, strFlags),
+            MakeGenericProp(asset, "StrProperty", "W_OCName", 16, strFlags),
+            MakeGenericProp(asset, "StrProperty", "W_FinalLbl", 16, strFlags),
+            MakeGenericProp(asset, "TextProperty", "W_OCText", 24, EPropertyFlags.CPF_None));
+
+        var code = uberFunc.ScriptBytecode.ToList();
+        int idx1837 = -1;
+        int endIdx = -1;
+        uint off = 0;
+        uint trampOff = 0;
+        for (int i = 0; i < code.Count; i++)
+        {
+            if (off == 1837) idx1837 = i;
+            if (code[i] is EX_EndOfScript)
+            {
+                endIdx = i;
+                trampOff = off;
+                break;
+            }
+            off += code[i].GetSize(asset);
+        }
+        if (idx1837 < 0 || endIdx < 0 || code[idx1837] is not EX_Jump jmp1837)
+            throw new Exception($"Unexpected LoadoutWeapon layout (idx1837={idx1837}, endIdx={endIdx})");
+
+        var asm = new KismetAssembler(asset);
+        asm.Label("weaponHook");
+
+        // Resolve UpgradableGearComponent for this Item
+        asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"), StrConst("")));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrClear, Local(asset, uberIdx, "W_EqList")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_ItemActor"),
+            CallOn(asset, StructMember(asset, structBiItem, "Item_2_3795A17445394F7D9ED80BCBCA652CFC", Inst(asset, clsIdx, "Item")), fnGetItem)));
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "W_ItemActor"))));
+        asm.JumpIfNot("wAfterScan", Local(asset, uberIdx, "W_Cond"));
+
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_GearComp"),
+            DynCast(clsUpgradableGear, CallOn(asset, Local(asset, uberIdx, "W_ItemActor"), fnGetCompByClass, ObjConst(clsUpgradableGear)))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "W_GearComp"))));
+        asm.JumpIfNot("wAfterScan", Local(asset, uberIdx, "W_Cond"));
+
+        // Dynamic loop over UpgradeTiers (handles any number of tiers, including modded weapons)
+        asm.Emit(Let(Local(asset, uberIdx, "W_TierLen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen,
+                Ctx(asset, Local(asset, uberIdx, "W_GearComp"), Inst(asset, clsUpgradableGear, "UpgradeTiers")))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), new EX_IntZero()));
+        asm.Label("wTierLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_TierLen"))));
+        asm.JumpIfNot("wAfterScan", Local(asset, uberIdx, "W_Cond"));
+
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Ctx(asset, Local(asset, uberIdx, "W_GearComp"), Inst(asset, clsUpgradableGear, "UpgradeTiers")),
+            Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_Tier")));
+        asm.Emit(Let(Local(asset, uberIdx, "W_ULen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen,
+                StructMember(asset, structUpgradeTier, "Upgrades", Local(asset, uberIdx, "W_Tier")))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TierCnt"), new EX_IntZero()));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TierCode"), StrConst("")));
+        asm.Emit(Let(Local(asset, uberIdx, "W_UIdx"), new EX_IntZero()));
+        asm.Label("wUpgLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "W_UIdx"), Local(asset, uberIdx, "W_ULen"))));
+        asm.JumpIfNot("wUpgDone", Local(asset, uberIdx, "W_Cond"));
+
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            StructMember(asset, structUpgradeTier, "Upgrades", Local(asset, uberIdx, "W_Tier")),
+            Local(asset, uberIdx, "W_UIdx"), Local(asset, uberIdx, "W_Upg")));
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrContains,
+                StructMember(asset, structBiItem, "Upgrades_9_C99DB9E6C4FC46CCB4900769D067C410", Inst(asset, clsIdx, "Item")),
+                Local(asset, uberIdx, "W_Upg"))));
+        asm.JumpIfNot("wUpgNext", Local(asset, uberIdx, "W_Cond"));
+
+        // Found equipped upgrade in this tier -> record 1-based digit & append to W_EqList (no break: supports multi-upgrade mods!)
+        asm.Emit(Let(Local(asset, uberIdx, "W_TierCnt"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_TierCnt"), new EX_IntOne())));
+        asm.Emit(Let(Local(asset, uberIdx, "W_Digit"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_UIdx"), new EX_IntOne())));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TierCode"),
+            CallOn(asset, ObjConst(cdoStrLib), fnBuildStrInt,
+                Local(asset, uberIdx, "W_TierCode"), StrConst(""), Local(asset, uberIdx, "W_Digit"), StrConst(""))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_DummyIdx"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrAdd, Local(asset, uberIdx, "W_EqList"), Local(asset, uberIdx, "W_Upg"))));
+
+        asm.Label("wUpgNext");
+        asm.Emit(Let(Local(asset, uberIdx, "W_UIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_UIdx"), new EX_IntOne())));
+        asm.Jump("wUpgLoop");
+
+        asm.Label("wUpgDone");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "W_TierCnt"), new EX_IntOne())));
+        asm.JumpIfNot("wChkSingle", Local(asset, uberIdx, "W_Cond"));
+        // Multi-upgrade mod: wrap multiple selected digits in parentheses e.g. 3(13)221
+        asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_BuildCode"), StrConst("("))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_BuildCode"), Local(asset, uberIdx, "W_TierCode"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_BuildCode"), StrConst(")"))));
+        asm.Jump("wTierNext");
+
+        asm.Label("wChkSingle");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "W_TierCnt"), new EX_IntZero())));
+        asm.JumpIfNot("wAppendDash", Local(asset, uberIdx, "W_Cond"));
+        asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_BuildCode"), Local(asset, uberIdx, "W_TierCode"))));
+        asm.Jump("wTierNext");
+
+        asm.Label("wAppendDash");
+        asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_BuildCode"), StrConst("-"))));
+        asm.Label("wTierNext");
+        asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_TIdx"), new EX_IntOne())));
+        asm.Jump("wTierLoop");
+
+        // Show "OverclockName\n32221" directly under Overclock (Primary/Secondary only)
+        asm.Label("wAfterScan");
+        asm.JumpIfNot("wAfterLabel", Inst(asset, clsIdx, "bShowBuildCode"));
+        asm.Emit(Let(Local(asset, uberIdx, "W_FinalLbl"), Local(asset, uberIdx, "W_BuildCode")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_OC"),
+            StructMember(asset, structBiItem, "Overclock_8_49AF2AAECA4D4506BA77843CE2B4D2B2", Inst(asset, clsIdx, "Item"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "W_OC"))));
+        asm.JumpIfNot("wCreateLbl", Local(asset, uberIdx, "W_Cond"));
+        asm.Emit(Let(Local(asset, uberIdx, "W_OCText"),
+            CallOn(asset, ObjConst(cdoItemUpgrade), fnGetUpgradeName, Local(asset, uberIdx, "W_OC"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_OCName"),
+            CallOn(asset, ObjConst(cdoTextLib), fnConvTextToStr, Local(asset, uberIdx, "W_OCText"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_FinalLbl"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_OCName"), StrConst("\n"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_FinalLbl"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "W_FinalLbl"), Local(asset, uberIdx, "W_BuildCode"))));
+
+        asm.Label("wCreateLbl");
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_CodeLbl"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreateWidget, new EX_Self(), ObjConst(clsBuildCodeLabel), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetStrProp,
+            Local(asset, uberIdx, "W_CodeLbl"), NameConst(asset, "LabelText"), Local(asset, uberIdx, "W_FinalLbl")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_VSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "VerticalBoxUpgradeTiers"), fnAddChildToVBox, Local(asset, uberIdx, "W_CodeLbl"))));
+
+        // Branch: Compact mode vs Original full grid
+        asm.Label("wAfterLabel");
+        asm.JumpIfNot("wFullGrid", Inst(asset, clsIdx, "bCompactMode"));
+
+        // Compact mode: chunk W_EqList into rows of 3 (matches vanilla weapon column width so icons stay crisp squares!)
+        asm.Emit(Let(Local(asset, uberIdx, "W_EqLen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "W_EqList"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), new EX_IntZero()));
+        asm.Label("wCompactRowLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_EqLen"))));
+        asm.JumpIfNot("wSkipFullGrid", Local(asset, uberIdx, "W_Cond"));
+
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrClear, Local(asset, uberIdx, "W_RowList")));
+        asm.Emit(Let(Local(asset, uberIdx, "W_RowCnt"), new EX_IntZero()));
+        asm.Label("wChunkFill");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "W_RowCnt"), IntConst(3))));
+        asm.JumpIfNot("wEmitRow", Local(asset, uberIdx, "W_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_EqLen"))));
+        asm.JumpIfNot("wEmitRow", Local(asset, uberIdx, "W_Cond"));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Local(asset, uberIdx, "W_EqList"), Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_Upg")));
+        asm.Emit(Let(Local(asset, uberIdx, "W_DummyIdx"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrAdd, Local(asset, uberIdx, "W_RowList"), Local(asset, uberIdx, "W_Upg"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_TIdx"), new EX_IntOne())));
+        asm.Emit(Let(Local(asset, uberIdx, "W_RowCnt"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_RowCnt"), new EX_IntOne())));
+        asm.Jump("wChunkFill");
+
+        asm.Label("wEmitRow");
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_TierWidget"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreateWidget, new EX_Self(), ObjConst(clsUpgradeTierWidget), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnSetArrProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "CompactUpgrades"), Local(asset, uberIdx, "W_RowList")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "bAllEquipped"), new EX_True()));
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_VSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "VerticalBoxUpgradeTiers"), fnAddChildToVBox, Local(asset, uberIdx, "W_TierWidget"))));
+        asm.Jump("wCompactRowLoop");
+
+        // Compact done -> jump to @1228 (original overclock badge + tooltip block)
+        asm.Label("wSkipFullGrid");
+        asm.Emit(new EX_Jump { CodeOffset = 1228 });
+
+        // Full grid mode -> unified Array_Contains truth matching (compatible with multi-upgrade & modded tier count!)
+        asm.Label("wFullGrid");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "W_GearComp"))));
+        asm.JumpIfNot("wSkipFullGrid", Local(asset, uberIdx, "W_Cond"));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), new EX_IntZero()));
+        asm.Label("wFullTierLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "W_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_TierLen"))));
+        asm.JumpIfNot("wSkipFullGrid", Local(asset, uberIdx, "W_Cond"));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Ctx(asset, Local(asset, uberIdx, "W_GearComp"), Inst(asset, clsUpgradableGear, "UpgradeTiers")),
+            Local(asset, uberIdx, "W_TIdx"), Local(asset, uberIdx, "W_Tier")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_TierWidget"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreateWidget, new EX_Self(), ObjConst(clsUpgradeTierWidget), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnSetArrProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "UpgradeTier"),
+            StructMember(asset, structUpgradeTier, "Upgrades", Local(asset, uberIdx, "W_Tier"))));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnSetArrProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "CompactUpgrades"), Local(asset, uberIdx, "W_EqList")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "bAllEquipped"), new EX_False()));
+        asm.Emit(LetObj(Local(asset, uberIdx, "W_VSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "VerticalBoxUpgradeTiers"), fnAddChildToVBox, Local(asset, uberIdx, "W_TierWidget"))));
+        asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_TIdx"), new EX_IntOne())));
+        asm.Jump("wFullTierLoop");
+        asm.Emit(new EX_EndOfScript());
+
+        var appended = asm.Build(trampOff);
+        uint hookOff = asm.GetLabelOffset("weaponHook");
+        jmp1837.CodeOffset = hookOff;
+        code.RemoveAt(endIdx);
+        code.InsertRange(endIdx, appended);
+        uberFunc.ScriptBytecode = code.ToArray();
+
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structUpgradeTier.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structUpgradeTier);
+        SyncFunctionDeps(uberFunc, clsItemUpgrade, cdoItemUpgrade, clsUpgradableGear, structUpgradeTier, structBiItem,
+            clsBuildCodeLabel, clsUpgradeTierWidget, cdoSysLib, fnIsValid, fnSetStrProp, fnSetBoolProp, fnSetStructProp, fnSetArrProp, fnGetUpgradeName,
+            cdoTextLib, fnConvTextToStr, cdoArrLib, fnArrLen, fnArrGet, fnArrAdd, fnArrClear, fnArrContains,
+            cdoMathLib, fnAddInt, fnLessInt, fnGreaterInt, fnGreaterEqInt, cdoStrLib, fnConcatStr, fnBuildStrInt,
+            cdoWidgetBpLib, fnCreateWidget, fnAddChildToVBox, fnGetItem, fnGetCompByClass);
+
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "StrProperty", "TextProperty", "ObjectProperty", "ArrayProperty", "StructProperty", "LinearColor" })
+            asset.AddNameReference(FString.FromString(n));
+
+        string outPath = Path.Combine(outDir, "LoadoutWeapon.uasset");
+        asset.Write(outPath);
+        Console.WriteLine($"Wrote {outPath} (weaponHook=@{hookOff})");
+    }
+
+    // =========================================================================
+    // 3b. LoadoutUpgradeTier.uasset (adds bAllEquipped flag for Compact Mode rows)
+    // =========================================================================
+    public static void BuildLoadoutUpgradeTier(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "LoadoutUpgradeTier.uasset"), EngineVersion.VER_UE4_27);
+        var uberFunc = (FunctionExport)asset.Exports[0];
+        var constructFunc = (FunctionExport)asset.Exports[1];
+        var clsExp = (ClassExport)asset.Exports[2];
+        var uberIdx = FPackageIndex.FromExport(0);
+        var clsIdx = FPackageIndex.FromExport(2);
+
+        var editBoolFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor;
+        var clsItemUpgrade = EnsureClass(asset, "/Script/FSD", "ItemUpgrade");
+        var structUpgradeTier = EnsureScriptStruct(asset, "/Script/FSD", "UpgradeTier");
+        var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var editArrFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor;
+
+        var clsProps = clsExp.LoadedProperties.ToList();
+        if (!clsProps.Any(p => p.Name.ToString() == "bAllEquipped"))
+            clsProps.Add(MakeBoolProp(asset, "bAllEquipped", editBoolFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "CompactUpgrades"))
+            clsProps.Add(MakeArrayProp(asset, "CompactUpgrades", MakeObjectProp(asset, clsIdx, "CompactUpgrades", clsItemUpgrade, objFlags), editArrFlags));
+        clsExp.LoadedProperties = clsProps.ToArray();
+        var clsLoadoutUpgrade = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/LoadoutUpgrade", "LoadoutUpgrade_C");
+        var clsWidgetBpLib = EnsureClass(asset, "/Script/UMG", "WidgetBlueprintLibrary");
+        var cdoWidgetBpLib = EnsureCdo(asset, "/Script/UMG", "WidgetBlueprintLibrary");
+        var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
+        var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+        var clsArrLib = EnsureClass(asset, "/Script/Engine", "KismetArrayLibrary");
+        var cdoArrLib = EnsureCdo(asset, "/Script/Engine", "KismetArrayLibrary");
+        var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+        var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+        var clsGridPanel = EnsureClass(asset, "/Script/UMG", "GridPanel");
+        var clsGridSlot = EnsureClass(asset, "/Script/UMG", "GridSlot");
+
+        var fnCreate = EnsureFunction(asset, clsWidgetBpLib, "Create");
+        var fnSetObjProp = EnsureFunction(asset, clsSysLib, "SetObjectPropertyByName");
+        var fnSetBoolProp = EnsureFunction(asset, clsSysLib, "SetBoolPropertyByName");
+        var fnArrLen = EnsureFunction(asset, clsArrLib, "Array_Length");
+        var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
+        var fnArrContains = EnsureFunction(asset, clsArrLib, "Array_Contains");
+        var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
+        var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+        var fnGreaterInt = EnsureFunction(asset, clsMathLib, "Greater_IntInt");
+        var fnEqObj = EnsureFunction(asset, clsMathLib, "EqualEqual_ObjectObject");
+        var fnAddChildToGrid = EnsureFunction(asset, clsGridPanel, "AddChildToGrid");
+        var fnSetHAlign = EnsureFunction(asset, clsGridSlot, "SetHorizontalAlignment");
+        var fnSetVAlign = EnsureFunction(asset, clsGridSlot, "SetVerticalAlignment");
+
+        var widgetFlags = objFlags | EPropertyFlags.CPF_InstancedReference;
+        var entryPointProp = uberFunc.LoadedProperties.First(p => p.Name.ToString() == "EntryPoint");
+        uberFunc.LoadedProperties = new FProperty[]
+        {
+            entryPointProp,
+            MakeObjectProp(asset, uberIdx, "T_Upg", clsItemUpgrade, objFlags),
+            MakeObjectProp(asset, uberIdx, "T_Widget", clsLoadoutUpgrade, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "T_Slot", clsGridSlot, widgetFlags),
+            MakeGenericProp(asset, "IntProperty", "T_Len", 4, objFlags),
+            MakeGenericProp(asset, "IntProperty", "T_Idx", 4, objFlags),
+            MakeBoolProp(asset, "T_Cond"),
+            MakeBoolProp(asset, "T_IsEq"),
+        };
+
+        var asm = new KismetAssembler(asset);
+        asm.Emit(CompJump(Local(asset, uberIdx, "EntryPoint")));
+
+        asm.Label("tierEntry");
+        asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "GridPanel_0"), "ClearChildren"));
+        asm.Emit(Let(Local(asset, uberIdx, "T_Idx"), new EX_IntZero()));
+        asm.JumpIfNot("tierNormalLen", Inst(asset, clsIdx, "bAllEquipped"));
+        asm.Emit(Let(Local(asset, uberIdx, "T_Len"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Inst(asset, clsIdx, "CompactUpgrades"))));
+        asm.Jump("tierLoop");
+
+        asm.Label("tierNormalLen");
+        asm.Emit(Let(Local(asset, uberIdx, "T_Len"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Inst(asset, clsIdx, "UpgradeTier"))));
+
+        asm.Label("tierLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "T_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "T_Idx"), Local(asset, uberIdx, "T_Len"))));
+        asm.JumpIfNot("tierDone", Local(asset, uberIdx, "T_Cond"));
+
+        asm.JumpIfNot("tierNormalGet", Inst(asset, clsIdx, "bAllEquipped"));
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Inst(asset, clsIdx, "CompactUpgrades"), Local(asset, uberIdx, "T_Idx"), Local(asset, uberIdx, "T_Upg")));
+        asm.Jump("tierEmitUpg");
+
+        asm.Label("tierNormalGet");
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Inst(asset, clsIdx, "UpgradeTier"),
+            Local(asset, uberIdx, "T_Idx"), Local(asset, uberIdx, "T_Upg")));
+
+        asm.Label("tierEmitUpg");
+        asm.Emit(LetObj(Local(asset, uberIdx, "T_Widget"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreate, new EX_Self(), ObjConst(clsLoadoutUpgrade), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetObjProp,
+            Local(asset, uberIdx, "T_Widget"), NameConst(asset, "ItemUpgrade"), Local(asset, uberIdx, "T_Upg")));
+
+        asm.Emit(LetBool(Local(asset, uberIdx, "T_IsEq"), new EX_True()));
+        asm.JumpIfNot("tierChkEq", Inst(asset, clsIdx, "bAllEquipped"));
+        asm.Jump("tierApplyEq");
+        asm.Label("tierChkEq");
+        asm.Emit(LetBool(Local(asset, uberIdx, "T_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt,
+                CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Inst(asset, clsIdx, "CompactUpgrades")),
+                new EX_IntZero())));
+        asm.JumpIfNot("tierChkSingle", Local(asset, uberIdx, "T_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "T_IsEq"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrContains, Inst(asset, clsIdx, "CompactUpgrades"), Local(asset, uberIdx, "T_Upg"))));
+        asm.Jump("tierApplyEq");
+        asm.Label("tierChkSingle");
+        asm.Emit(LetBool(Local(asset, uberIdx, "T_IsEq"),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqObj, Local(asset, uberIdx, "T_Upg"), Inst(asset, clsIdx, "Upgrade"))));
+        asm.Label("tierApplyEq");
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "T_Widget"), NameConst(asset, "Equipped"), Local(asset, uberIdx, "T_IsEq")));
+
+        asm.Emit(LetObj(Local(asset, uberIdx, "T_Slot"),
+            CallOn(asset, Inst(asset, clsIdx, "GridPanel_0"), fnAddChildToGrid, Local(asset, uberIdx, "T_Widget"), new EX_IntZero(), Local(asset, uberIdx, "T_Idx"))));
+        asm.Emit(CallOn(asset, Local(asset, uberIdx, "T_Slot"), fnSetHAlign, ByteConst(2)));
+        asm.Emit(CallOn(asset, Local(asset, uberIdx, "T_Slot"), fnSetVAlign, ByteConst(2)));
+
+        asm.Emit(Let(Local(asset, uberIdx, "T_Idx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "T_Idx"), new EX_IntOne())));
+        asm.Jump("tierLoop");
+
+        asm.Label("tierDone");
+        asm.Emit(Ret(new EX_Nothing()));
+        asm.Emit(new EX_EndOfScript());
+
+        uberFunc.ScriptBytecode = asm.Build();
+        uint entryOff = asm.GetLabelOffset("tierEntry");
+        ((EX_IntConst)((EX_LocalFinalFunction)constructFunc.ScriptBytecode[0]).Parameters[0]).Value = (int)entryOff;
+
+        SyncFunctionDeps(uberFunc, clsItemUpgrade, structUpgradeTier, clsLoadoutUpgrade,
+            cdoWidgetBpLib, fnCreate, cdoSysLib, fnSetObjProp, fnSetBoolProp,
+            cdoArrLib, fnArrLen, fnArrGet, fnArrContains, cdoMathLib, fnAddInt, fnLessInt, fnGreaterInt, fnEqObj,
+            clsGridPanel, clsGridSlot, fnAddChildToGrid, fnSetHAlign, fnSetVAlign);
+        SyncExportDeps(clsExp, clsItemUpgrade);
+
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "ObjectProperty", "ArrayProperty" })
+            asset.AddNameReference(FString.FromString(n));
+
+        string outPath = Path.Combine(outDir, "LoadoutUpgradeTier.uasset");
+        asset.Write(outPath);
+        Console.WriteLine($"Wrote {outPath} (tierEntry=@{entryOff})");
+    }
+
+    // =========================================================================
+    // 4. LoadoutPlayers.uasset (6 display toggles + bCompactMode + bShowBuildCode + PerkStrip)
+    // =========================================================================
+    public static void BuildLoadoutPlayers(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "LoadoutPlayers.uasset"), EngineVersion.VER_UE4_27);
+        var uberFunc = (FunctionExport)asset.Exports[0];
+        var initFunc = (FunctionExport)asset.Exports[1];
+        var constructFunc = (FunctionExport)asset.Exports[2];
+        var clsExp = (ClassExport)asset.Exports[3];
+        var uberIdx = FPackageIndex.FromExport(0);
+        var clsIdx = FPackageIndex.FromExport(3);
+
+        // Style Border_1 (Export 5) transparent + center BorderSlot_0 (Export 6) so solo player card is centered
+        EnsureEnum(asset, "/Script/SlateCore", "EHorizontalAlignment");
+        var border1 = (NormalExport)asset.Exports[5];
+        border1.Data.RemoveAll(p => p.Name.ToString() == "BrushColor");
+        border1.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.0f, 0.0f, 0.0f, 0.0f));
+        var borderSlot0 = (NormalExport)asset.Exports[6];
+        borderSlot0.Data.RemoveAll(p => p.Name.ToString() == "HorizontalAlignment");
+        borderSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
+
+        var clsSettingsSave = EnsureBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/BI_SettingsSave", "BI_SettingsSave_C");
+        var clsStateMgr = EnsureBpClass(asset, "/Game/_Interop/StateManager/StateManager", "StateManager_C");
+        var cdoStateMgr = EnsureBpCdo(asset, "/Game/_Interop/StateManager/StateManager", "StateManager_C");
+        var fnGetState = EnsureFunction(asset, clsStateMgr, "GetGameInstanceState");
+        var fnRegState = EnsureFunction(asset, clsStateMgr, "RegisterGameInstanceState");
+
+        var clsGameplayStatics = EnsureClass(asset, "/Script/Engine", "GameplayStatics");
+        var cdoGameplayStatics = EnsureCdo(asset, "/Script/Engine", "GameplayStatics");
+        var fnLoadGame = EnsureFunction(asset, clsGameplayStatics, "LoadGameFromSlot");
+        var fnCreateSave = EnsureFunction(asset, clsGameplayStatics, "CreateSaveGameObject");
+
+        var clsPerkStrip = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/PerkStrip", "PerkStrip_C");
+        var clsLoadoutWeapon = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/LoadoutWeapon", "LoadoutWeapon_C");
+        var clsPlayerHeader = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/LoadoutPlayerHeader", "LoadoutPlayerHeader_C");
+        var clsFiller = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/Filler", "Filler_C");
+        var clsObject = EnsureClass(asset, "/Script/CoreUObject", "Object");
+
+        var clsWidgetBpLib = EnsureClass(asset, "/Script/UMG", "WidgetBlueprintLibrary");
+        var cdoWidgetBpLib = EnsureCdo(asset, "/Script/UMG", "WidgetBlueprintLibrary");
+        var fnCreate = EnsureFunction(asset, clsWidgetBpLib, "Create");
+        var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
+        var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+        var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+        var fnSetStrProp = EnsureFunction(asset, clsSysLib, "SetStringPropertyByName");
+        var fnSetObjProp = EnsureFunction(asset, clsSysLib, "SetObjectPropertyByName");
+        var fnSetBoolProp = EnsureFunction(asset, clsSysLib, "SetBoolPropertyByName");
+        var fnSetStructProp = EnsureFunction(asset, clsSysLib, "SetStructurePropertyByName");
+        var clsGridPanel = EnsureClass(asset, "/Script/UMG", "GridPanel");
+        var clsGridSlot = EnsureClass(asset, "/Script/UMG", "GridSlot");
+        var fnAddChildToGrid = EnsureFunction(asset, clsGridPanel, "AddChildToGrid");
+        var fnSetColSpan = EnsureFunction(asset, clsGridSlot, "SetColumnSpan");
+        var clsArrLib = EnsureClass(asset, "/Script/Engine", "KismetArrayLibrary");
+        var cdoArrLib = EnsureCdo(asset, "/Script/Engine", "KismetArrayLibrary");
+        var fnArrLen = EnsureFunction(asset, clsArrLib, "Array_Length");
+        var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
+        var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+        var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+        var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
+        var fnSubInt = EnsureFunction(asset, clsMathLib, "Subtract_IntInt");
+        var fnMulInt = EnsureFunction(asset, clsMathLib, "Multiply_IntInt");
+        var fnDivInt = EnsureFunction(asset, clsMathLib, "Divide_IntInt");
+        var fnModInt = EnsureFunction(asset, clsMathLib, "Percent_IntInt");
+        var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+        var fnEqInt = EnsureFunction(asset, clsMathLib, "EqualEqual_IntInt");
+        var fnGreaterInt = EnsureFunction(asset, clsMathLib, "Greater_IntInt");
+
+        var structBiBuild = EnsureImport(asset, "/Script/Engine", "UserDefinedStruct", "BI_Build",
+            EnsurePackage(asset, "/Game/_AssemblyStorm/BuildInspector/Build/BI_Build"));
+        var structBiItem = EnsureImport(asset, "/Script/Engine", "UserDefinedStruct", "BI_Item",
+            EnsurePackage(asset, "/Game/_AssemblyStorm/BuildInspector/Build/BI_Item"));
+
+        var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var widgetFlags = objFlags | EPropertyFlags.CPF_InstancedReference;
+        var intFlags = objFlags;
+
+        var entryPointProp = uberFunc.LoadedProperties.First(p => p.Name.ToString() == "EntryPoint");
+        uberFunc.LoadedProperties = new FProperty[]
+        {
+            entryPointProp,
+            MakeObjectProp(asset, uberIdx, "P_BaseObj", clsObject, objFlags),
+            MakeObjectProp(asset, uberIdx, "P_Settings", clsSettingsSave, objFlags),
+            MakeBoolProp(asset, "P_Compact"),
+            MakeBoolProp(asset, "P_ShowWeapons"),
+            MakeBoolProp(asset, "P_ShowTools"),
+            MakeBoolProp(asset, "P_ShowGrenade"),
+            MakeBoolProp(asset, "P_ShowArmor"),
+            MakeBoolProp(asset, "P_ShowPickaxe"),
+            MakeBoolProp(asset, "P_ShowPerks"),
+            MakeBoolProp(asset, "P_ShowCode"),
+            MakeBoolProp(asset, "P_Cond"),
+            MakeGenericProp(asset, "IntProperty", "P_BuildLen", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_BIdx", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_ItemLen", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_IIdx", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_VisIdx", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_ColBase", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_Row", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_Col", 4, intFlags),
+            MakeGenericProp(asset, "IntProperty", "P_Tmp", 4, intFlags),
+            MakeStructProp(asset, "P_Build", structBiBuild, 48),
+            MakeStructProp(asset, "P_Item", structBiItem, 32),
+            MakeObjectProp(asset, uberIdx, "P_Header", clsPlayerHeader, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "P_Filler", clsFiller, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "P_Weapon", clsLoadoutWeapon, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "P_PerkStrip", clsPerkStrip, widgetFlags),
+            MakeObjectProp(asset, uberIdx, "P_GridSlot", clsGridSlot, widgetFlags),
+        };
+        uberFunc.FunctionFlags |= EFunctionFlags.FUNC_HasDefaults;
+
+        var asm = new KismetAssembler(asset);
+        asm.Emit(CompJump(Local(asset, uberIdx, "EntryPoint")));
+
+        asm.Label("entryInit");
+        asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "Grid"), "ClearChildren"));
+
+        // Defaults in case settings cannot be loaded
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Compact"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowWeapons"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowTools"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowGrenade"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowArmor"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowPickaxe"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowPerks"), new EX_True()));
+
+        SettingsBuilder.EmitEnsureSettings(asset, asm, uberIdx, cdoStateMgr, fnGetState, fnRegState,
+            cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, clsSettingsSave,
+            "P_BaseObj", "P_Settings", "P_Cond", "lpSet");
+
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "P_Settings"))));
+        asm.JumpIfNot("lpLoopStart", Local(asset, uberIdx, "P_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Compact"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bCompactMode"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowWeapons"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowWeapons"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowTools"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowTools"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowGrenade"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowGrenade"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowArmor"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowArmor"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowPickaxe"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowPickaxe"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowPerks"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowPerks"))));
+
+        asm.Label("lpLoopStart");
+        asm.Emit(Let(Local(asset, uberIdx, "P_BuildLen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Inst(asset, clsIdx, "Builds"))));
+        asm.Emit(Let(Local(asset, uberIdx, "P_BIdx"), new EX_IntZero()));
+
+        asm.Label("lpBuildLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "P_BIdx"), Local(asset, uberIdx, "P_BuildLen"))));
+        asm.JumpIfNot("lpDone", Local(asset, uberIdx, "P_Cond"));
+
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Inst(asset, clsIdx, "Builds"), Local(asset, uberIdx, "P_BIdx"), Local(asset, uberIdx, "P_Build")));
+        asm.Emit(Let(Local(asset, uberIdx, "P_ColBase"),
+            CallOn(asset, ObjConst(cdoMathLib), fnMulInt, Local(asset, uberIdx, "P_BIdx"), IntConst(3))));
+
+        // Column separator filler for player index > 0
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "P_BIdx"), new EX_IntZero())));
+        asm.JumpIfNot("lpAddHeader", Local(asset, uberIdx, "P_Cond"));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_Filler"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreate, new EX_Self(), ObjConst(clsFiller), new EX_NoObject())));
+        asm.Emit(Let(Local(asset, uberIdx, "P_Tmp"),
+            CallOn(asset, ObjConst(cdoMathLib), fnSubInt, Local(asset, uberIdx, "P_ColBase"), new EX_IntOne())));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_GridSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "Grid"), fnAddChildToGrid, Local(asset, uberIdx, "P_Filler"), new EX_IntZero(), Local(asset, uberIdx, "P_Tmp"))));
+
+        // Player header (Row 0, ColSpan 2)
+        asm.Label("lpAddHeader");
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_Header"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreate, new EX_Self(), ObjConst(clsPlayerHeader), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetObjProp,
+            Local(asset, uberIdx, "P_Header"), NameConst(asset, "CharacterID"),
+            StructMember(asset, structBiBuild, "Character_2_FAF67D9942B348FF8EB3FF98C2994FE8", Local(asset, uberIdx, "P_Build"))));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetStrProp,
+            Local(asset, uberIdx, "P_Header"), NameConst(asset, "Name"),
+            StructMember(asset, structBiBuild, "Name_9_3EC4DF35C3F3455F8038B36923A8C3FD", Local(asset, uberIdx, "P_Build"))));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "P_Header"), NameConst(asset, "ShowName"), Inst(asset, clsIdx, "ShowNames")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_GridSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "Grid"), fnAddChildToGrid, Local(asset, uberIdx, "P_Header"), new EX_IntZero(), Local(asset, uberIdx, "P_ColBase"))));
+        asm.Emit(CallOn(asset, Local(asset, uberIdx, "P_GridSlot"), fnSetColSpan, IntConst(2)));
+
+        // Items loop (0..7) with 6-toggle filtering and compact P_VisIdx packing
+        asm.Emit(Let(Local(asset, uberIdx, "P_ItemLen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen,
+                StructMember(asset, structBiBuild, "Items_6_10C8CF32292B41F0BBB912345163524B", Local(asset, uberIdx, "P_Build")))));
+        asm.Emit(Let(Local(asset, uberIdx, "P_IIdx"), new EX_IntZero()));
+        asm.Emit(Let(Local(asset, uberIdx, "P_VisIdx"), new EX_IntZero()));
+
+        asm.Label("lpItemLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "P_IIdx"), Local(asset, uberIdx, "P_ItemLen"))));
+        asm.JumpIfNot("lpAddPerks", Local(asset, uberIdx, "P_Cond"));
+
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowCode"), new EX_False()));
+        // Slot 0 or 1 -> Primary/Secondary Weapons
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "P_IIdx"), IntConst(2))));
+        asm.JumpIfNot("lpChkSlot235", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowWeapons"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowCode"), new EX_True()));
+        asm.Jump("lpEmitItem");
+
+        // Slot 2, 3, 5 -> Tools (Traversal / Class / Flare)
+        asm.Label("lpChkSlot235");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"), CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "P_IIdx"), IntConst(2))));
+        asm.JumpIfNot("lpChk3", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowTools"));
+        asm.Jump("lpEmitItem");
+        asm.Label("lpChk3");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"), CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "P_IIdx"), IntConst(3))));
+        asm.JumpIfNot("lpChk5", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowTools"));
+        asm.Jump("lpEmitItem");
+        asm.Label("lpChk5");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"), CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "P_IIdx"), IntConst(5))));
+        asm.JumpIfNot("lpChk4", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowTools"));
+        asm.Jump("lpEmitItem");
+
+        // Slot 4 -> Grenade
+        asm.Label("lpChk4");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"), CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "P_IIdx"), IntConst(4))));
+        asm.JumpIfNot("lpChk6", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowGrenade"));
+        asm.Jump("lpEmitItem");
+
+        // Slot 6 -> Pickaxe
+        asm.Label("lpChk6");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"), CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "P_IIdx"), IntConst(6))));
+        asm.JumpIfNot("lpChk7", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowPickaxe"));
+        asm.Jump("lpEmitItem");
+
+        // Slot 7 -> Armor
+        asm.Label("lpChk7");
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"), CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "P_IIdx"), IntConst(7))));
+        asm.JumpIfNot("lpEmitItem", Local(asset, uberIdx, "P_Cond"));
+        asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowArmor"));
+
+        asm.Label("lpEmitItem");
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            StructMember(asset, structBiBuild, "Items_6_10C8CF32292B41F0BBB912345163524B", Local(asset, uberIdx, "P_Build")),
+            Local(asset, uberIdx, "P_IIdx"), Local(asset, uberIdx, "P_Item")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_Weapon"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreate, new EX_Self(), ObjConst(clsLoadoutWeapon), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetStructProp,
+            Local(asset, uberIdx, "P_Weapon"), NameConst(asset, "Item"), Local(asset, uberIdx, "P_Item")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "P_Weapon"), NameConst(asset, "bCompactMode"), Local(asset, uberIdx, "P_Compact")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "P_Weapon"), NameConst(asset, "bShowBuildCode"), Local(asset, uberIdx, "P_ShowCode")));
+
+        asm.Emit(Let(Local(asset, uberIdx, "P_Row"),
+            CallOn(asset, ObjConst(cdoMathLib), fnDivInt, Local(asset, uberIdx, "P_VisIdx"), IntConst(2))));
+        asm.Emit(Let(Local(asset, uberIdx, "P_Row"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_Row"), new EX_IntOne())));
+        asm.Emit(Let(Local(asset, uberIdx, "P_Col"),
+            CallOn(asset, ObjConst(cdoMathLib), fnModInt, Local(asset, uberIdx, "P_VisIdx"), IntConst(2))));
+        asm.Emit(Let(Local(asset, uberIdx, "P_Col"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_ColBase"), Local(asset, uberIdx, "P_Col"))));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_GridSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "Grid"), fnAddChildToGrid, Local(asset, uberIdx, "P_Weapon"), Local(asset, uberIdx, "P_Row"), Local(asset, uberIdx, "P_Col"))));
+        asm.Emit(Let(Local(asset, uberIdx, "P_VisIdx"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_VisIdx"), new EX_IntOne())));
+
+        asm.Label("lpItemNext");
+        asm.Emit(Let(Local(asset, uberIdx, "P_IIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_IIdx"), new EX_IntOne())));
+        asm.Jump("lpItemLoop");
+
+        // Perks row (bottom of player column, ColSpan 2)
+        asm.Label("lpAddPerks");
+        asm.JumpIfNot("lpBuildNext", Local(asset, uberIdx, "P_ShowPerks"));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_PerkStrip"),
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreate, new EX_Self(), ObjConst(clsPerkStrip), new EX_NoObject())));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetStrProp,
+            Local(asset, uberIdx, "P_PerkStrip"), NameConst(asset, "PlayerName"),
+            StructMember(asset, structBiBuild, "Name_9_3EC4DF35C3F3455F8038B36923A8C3FD", Local(asset, uberIdx, "P_Build"))));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetObjProp,
+            Local(asset, uberIdx, "P_PerkStrip"), NameConst(asset, "CharacterID"),
+            StructMember(asset, structBiBuild, "Character_2_FAF67D9942B348FF8EB3FF98C2994FE8", Local(asset, uberIdx, "P_Build"))));
+
+        asm.Emit(Let(Local(asset, uberIdx, "P_Tmp"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_VisIdx"), new EX_IntOne())));
+        asm.Emit(Let(Local(asset, uberIdx, "P_Row"),
+            CallOn(asset, ObjConst(cdoMathLib), fnDivInt, Local(asset, uberIdx, "P_Tmp"), IntConst(2))));
+        asm.Emit(Let(Local(asset, uberIdx, "P_Row"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_Row"), new EX_IntOne())));
+        asm.Emit(LetObj(Local(asset, uberIdx, "P_GridSlot"),
+            CallOn(asset, Inst(asset, clsIdx, "Grid"), fnAddChildToGrid, Local(asset, uberIdx, "P_PerkStrip"), Local(asset, uberIdx, "P_Row"), Local(asset, uberIdx, "P_ColBase"))));
+        asm.Emit(CallOn(asset, Local(asset, uberIdx, "P_GridSlot"), fnSetColSpan, IntConst(2)));
+
+        asm.Label("lpBuildNext");
+        asm.Emit(Let(Local(asset, uberIdx, "P_BIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "P_BIdx"), new EX_IntOne())));
+        asm.Jump("lpBuildLoop");
+
+        asm.Label("lpDone");
+        asm.Emit(Ret(new EX_Nothing()));
+        asm.Emit(new EX_EndOfScript());
+
+        uberFunc.ScriptBytecode = asm.Build();
+        uint initOff = asm.GetLabelOffset("entryInit");
+
+        // Point both Init and Construct to entryInit
+        ((EX_IntConst)((EX_LocalFinalFunction)initFunc.ScriptBytecode[0]).Parameters[0]).Value = (int)initOff;
+        ((EX_IntConst)((EX_LocalFinalFunction)constructFunc.ScriptBytecode[0]).Parameters[0]).Value = (int)initOff;
+
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structBiBuild.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structBiBuild);
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structBiItem.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structBiItem);
+        SyncFunctionDeps(uberFunc, clsSettingsSave, clsStateMgr, cdoStateMgr, fnGetState, fnRegState,
+            clsGameplayStatics, cdoGameplayStatics, fnLoadGame, fnCreateSave,
+            clsPerkStrip, clsLoadoutWeapon, clsPlayerHeader, clsFiller, clsObject,
+            cdoWidgetBpLib, fnCreate, cdoSysLib, fnIsValid, fnSetStrProp, fnSetObjProp, fnSetBoolProp, fnSetStructProp,
+            clsGridPanel, clsGridSlot, fnAddChildToGrid, fnSetColSpan,
+            cdoArrLib, fnArrLen, fnArrGet, cdoMathLib, fnAddInt, fnSubInt, fnMulInt, fnDivInt, fnModInt, fnLessInt, fnEqInt, fnGreaterInt,
+            structBiBuild, structBiItem);
+
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "ObjectProperty", "StructProperty", "LinearColor", "ByteProperty", "EHorizontalAlignment", "HAlign_Center" })
+            asset.AddNameReference(FString.FromString(n));
+
+        string outPath = Path.Combine(outDir, "LoadoutPlayers.uasset");
+        asset.Write(outPath);
+        Console.WriteLine($"Wrote {outPath} (initOff=@{initOff})");
+    }
+}

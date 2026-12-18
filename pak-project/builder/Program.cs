@@ -21,6 +21,21 @@ if (args.Length >= 2 && args[0] == "inspect")
     {
         var e = a.Exports[i];
         Console.WriteLine($"  Export[{i}] (idx {i + 1}): {e.GetType().Name} '{e.ObjectName}' Outer={e.OuterIndex.Index} Class={e.ClassIndex.Index} Super={e.SuperIndex.Index} Tpl={e.TemplateIndex.Index}");
+        if (args.Contains("--props") && e is NormalExport ne && !(e is FunctionExport) && !(e is ClassExport) && ne.Data != null)
+        {
+            foreach (var p in ne.Data)
+            {
+                string val = p switch
+                {
+                    ObjectPropertyData op => $"obj({op.Value.Index})",
+                    ArrayPropertyData ap => $"[{string.Join(",", ap.Value.Select(v => v is ObjectPropertyData ov ? $"obj({ov.Value.Index})" : v.ToString()))}]",
+                    BoolPropertyData bp => bp.Value.ToString(),
+                    FloatPropertyData fp => fp.Value.ToString(),
+                    _ => p.GetType().Name
+                };
+                Console.WriteLine($"    Prop '{p.Name}': {val}");
+            }
+        }
         if (e is ClassExport ce)
         {
             Console.WriteLine($"    Children=[{string.Join(",", (ce.Children ?? Array.Empty<FPackageIndex>()).Select(c => c.Index))}]");
@@ -65,19 +80,44 @@ if (args.Length >= 3 && args[0] == "build")
     string outBiDir = args[2];
     Directory.CreateDirectory(outBiDir);
 
+    SettingsBuilder.BuildSettingsSave(baselineBiDir, outBiDir);
+    LoadoutDataBuilder.BuildLoadoutData(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildCodeLabel(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildLoadoutPlayerHeader(baselineBiDir, outBiDir);
+    SettingsBuilder.BuildSettingsHeaderRow(baselineBiDir, outBiDir);
+    SettingsBuilder.BuildSettingsKeyRow(baselineBiDir, outBiDir);
+    ColorPickerBuilder.BuildSettingsSwatchBtn(baselineBiDir, outBiDir);
+    ColorPickerBuilder.BuildSettingsPresetRow(baselineBiDir, outBiDir);
+    ColorPickerBuilder.BuildSettingsColorRow(baselineBiDir, outBiDir);
+    SettingsBuilder.BuildSettingsSliderRow(baselineBiDir, outBiDir);
+    SettingsBuilder.BuildSettingsModeRow(baselineBiDir, outBiDir);
+    SettingsBuilder.BuildSettingsCheckRow(baselineBiDir, outBiDir);
+    SettingsBuilder.BuildSettingsRowButton(baselineBiDir, outBiDir);
     BuildPerkTooltip(baselineBiDir, outBiDir);
     BuildPerkIcon(baselineBiDir, outBiDir);
     BuildPerkStrip(baselineBiDir, outBiDir);
-    BuildLoadoutPlayers(baselineBiDir, outBiDir);
-    BuildLoadoutPage(baselineBiDir, outBiDir);
-    BuildBuildInspector(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildLoadoutUpgrade(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildLoadoutUpgradeTier(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildLoadoutWeapon(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildLoadoutPlayers(baselineBiDir, outBiDir);
+    OverlayBuilder.BuildOverlayWidget(baselineBiDir, outBiDir);
+    SettingsPageBuilder.BuildSettingsPage(baselineBiDir, outBiDir);
+    OverlayBuilder.BuildBuildInspector(baselineBiDir, outBiDir);
 
     Console.WriteLine("\n=== RUNNING FULL RELOAD + BYTECODE + EDL AUDIT ===");
-    foreach (var name in new[] { "PerkTooltip", "PerkIcon", "PerkStrip", "LoadoutPlayers", "LoadoutPage", "BuildInspector" })
+    var allBuilt = new[]
+    {
+        "BI_SettingsSave", "LoadoutData", "BuildCodeLabel", "LoadoutPlayerHeader",
+        "SettingsHeaderRow", "SettingsKeyRow", "SettingsSwatchBtn", "SettingsPresetRow", "SettingsColorRow", "SettingsSliderRow", "SettingsModeRow", "SettingsCheckRow", "SettingsRowButton",
+        "PerkTooltip", "PerkIcon", "PerkStrip",
+        "LoadoutUpgrade", "LoadoutUpgradeTier", "LoadoutWeapon", "LoadoutPlayers",
+        "OverlayWidget", "LoadoutPage", "BuildInspector"
+    };
+    foreach (var name in allBuilt)
     {
         BytecodeAuditor.AuditAsset(Path.Combine(outBiDir, name + ".uasset"));
     }
-    Console.WriteLine("ALL 6 ASSETS GENERATED AND AUDITED SUCCESSFULLY!");
+    Console.WriteLine($"ALL {allBuilt.Length} ASSETS GENERATED AND AUDITED SUCCESSFULLY!");
     return;
 }
 
@@ -138,6 +178,7 @@ static void BuildPerkTooltip(string baseDir, string outDir)
     var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
 
     var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+    var fnGetObjName = EnsureFunction(asset, clsSysLib, "GetObjectName");
     var fnIsUsageType = EnsureFunction(asset, clsPerkAsset, "IsUsageType");
     var fnGetRankDesc = EnsureFunction(asset, clsPerkAsset, "GetRankDescription");
     var fnConvTextToStr = EnsureFunction(asset, clsTextLib, "Conv_TextToString");
@@ -179,12 +220,15 @@ static void BuildPerkTooltip(string baseDir, string outDir)
         entryPointProp,
         MakeBoolProp(asset, "Temp_bValid"),
         MakeBoolProp(asset, "Temp_bActive"),
+        MakeBoolProp(asset, "Temp_bPassive"),
+        MakeBoolProp(asset, "Temp_bProf"),
         MakeBoolProp(asset, "Temp_bIsZh"),
         MakeBoolProp(asset, "Temp_bCond"),
         MakeGenericProp(asset, "IntProperty", "Temp_Open", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "Temp_Close", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "Temp_CloseNext", 4, intLocalFlags),
         MakeGenericProp(asset, "IntProperty", "Temp_Guard", 4, intLocalFlags),
+        MakeGenericProp(asset, "StrProperty", "Temp_ObjName", 16, strLocalFlags),
         MakeGenericProp(asset, "StrProperty", "Temp_Lang", 16, strLocalFlags),
         MakeGenericProp(asset, "TextProperty", "Temp_DescText", 24, EPropertyFlags.CPF_None),
         MakeGenericProp(asset, "StrProperty", "Temp_DescStr", 16, strLocalFlags),
@@ -216,10 +260,53 @@ static void BuildPerkTooltip(string baseDir, string outDir)
     asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "TextBlockName"), "SetText",
         Ctx(asset, Inst(asset, clsIdx, "Perk"), Inst(asset, clsPerkAsset, "Title"))));
 
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bPassive"),
+        CallOn(asset, Inst(asset, clsIdx, "Perk"), fnIsUsageType, ByteConst(0))));
     asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bActive"),
         CallOn(asset, Inst(asset, clsIdx, "Perk"), fnIsUsageType, ByteConst(1))));
+    asm.Emit(Let(Local(asset, uberIdx, "Temp_ObjName"),
+        CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Inst(asset, clsIdx, "Perk"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bProf"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith,
+            Local(asset, uberIdx, "Temp_ObjName"), StrConst("Proficiency_"), ByteConst(1))));
+    asm.JumpIfNot("chkProfUsage", Local(asset, uberIdx, "Temp_bProf"));
+    asm.Jump("doIconTint");
+    asm.Label("chkProfUsage");
+    asm.JumpIfNot("chkProfNotAct", Local(asset, uberIdx, "Temp_bPassive"));
+    asm.Jump("doIconTint");
+    asm.Label("chkProfNotAct");
+    asm.JumpIfNot("markProf", Local(asset, uberIdx, "Temp_bActive"));
+    asm.Jump("doIconTint");
+    asm.Label("markProf");
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bProf"), new EX_True()));
 
-    // Tint tooltip 64x64 icon (Passive magenta / Active cyan, matching DRG Figure 3)
+    // Tint tooltip 64x64 icon: Passive magenta / Active cyan / Season 7 Proficiency official 4-category colors
+    asm.Label("doIconTint");
+    asm.JumpIfNot("tintNormal", Local(asset, uberIdx, "Temp_bProf"));
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_141"), fnSetColorOpacity,
+        LinearColorConst(structLinearColor, 0.82f, 0.56f, 0.04f, 1.0f)));
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bCond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith, Local(asset, uberIdx, "Temp_ObjName"), StrConst("Proficiency_Combat"), ByteConst(1))));
+    asm.JumpIfNot("chkSurvColor", Local(asset, uberIdx, "Temp_bCond"));
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_141"), fnSetColorOpacity,
+        LinearColorConst(structLinearColor, 0.72f, 0.10f, 0.10f, 1.0f)));
+    asm.Jump("afterIconTint");
+    asm.Label("chkSurvColor");
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bCond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith, Local(asset, uberIdx, "Temp_ObjName"), StrConst("Proficiency_Survival"), ByteConst(1))));
+    asm.JumpIfNot("chkMobColor", Local(asset, uberIdx, "Temp_bCond"));
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_141"), fnSetColorOpacity,
+        LinearColorConst(structLinearColor, 0.12f, 0.62f, 0.24f, 1.0f)));
+    asm.Jump("afterIconTint");
+    asm.Label("chkMobColor");
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bCond"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith, Local(asset, uberIdx, "Temp_ObjName"), StrConst("Proficiency_Mobility"), ByteConst(1))));
+    asm.JumpIfNot("afterIconTint", Local(asset, uberIdx, "Temp_bCond"));
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_141"), fnSetColorOpacity,
+        LinearColorConst(structLinearColor, 0.10f, 0.48f, 0.78f, 1.0f)));
+    asm.Jump("afterIconTint");
+
+    asm.Label("tintNormal");
     asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_141"), fnSetColorOpacity,
         LinearColorConst(structLinearColor, 0.78f, 0.14f, 0.28f, 1.0f)));
     asm.JumpIfNot("afterIconTint", Local(asset, uberIdx, "Temp_bActive"));
@@ -236,8 +323,12 @@ static void BuildPerkTooltip(string baseDir, string outDir)
 
     asm.JumpIfNot("enHeader", Local(asset, uberIdx, "Temp_bIsZh"));
 
-    // ZH header: "被动 | N 级\n" or "主动 | N 级\n"
+    // ZH header: "被动 | N 级\n" / "主动 | N 级\n" / "专精 | N 级\n"
     asm.Emit(Let(Local(asset, uberIdx, "Temp_PrefixStr"), UniStrConst("被动 | ")));
+    asm.JumpIfNot("zhChkAct", Local(asset, uberIdx, "Temp_bProf"));
+    asm.Emit(Let(Local(asset, uberIdx, "Temp_PrefixStr"), UniStrConst("专精 | ")));
+    asm.Jump("zhBuildHeader");
+    asm.Label("zhChkAct");
     asm.JumpIfNot("zhBuildHeader", Local(asset, uberIdx, "Temp_bActive"));
     asm.Emit(Let(Local(asset, uberIdx, "Temp_PrefixStr"), UniStrConst("主动 | ")));
     asm.Label("zhBuildHeader");
@@ -246,9 +337,13 @@ static void BuildPerkTooltip(string baseDir, string outDir)
             Local(asset, uberIdx, "Temp_PrefixStr"), StrConst(""), Inst(asset, clsIdx, "Rank"), UniStrConst(" 级\n"))));
     asm.Jump("afterHeader");
 
-    // EN header: "Passive | Rank N\n" or "Active | Rank N\n"
+    // EN header: "Passive | Rank N\n" / "Active | Rank N\n" / "Proficiency | Rank N\n"
     asm.Label("enHeader");
     asm.Emit(Let(Local(asset, uberIdx, "Temp_PrefixStr"), StrConst("Passive | Rank ")));
+    asm.JumpIfNot("enChkAct", Local(asset, uberIdx, "Temp_bProf"));
+    asm.Emit(Let(Local(asset, uberIdx, "Temp_PrefixStr"), StrConst("Proficiency | Rank ")));
+    asm.Jump("enBuildHeader");
+    asm.Label("enChkAct");
     asm.JumpIfNot("enBuildHeader", Local(asset, uberIdx, "Temp_bActive"));
     asm.Emit(Let(Local(asset, uberIdx, "Temp_PrefixStr"), StrConst("Active | Rank ")));
     asm.Label("enBuildHeader");
@@ -334,7 +429,7 @@ static void BuildPerkTooltip(string baseDir, string outDir)
     asm.Emit(new EX_EndOfScript());
 
     uberFunc.ScriptBytecode = asm.Build();
-    SyncFunctionDeps(uberFunc, clsPerkAsset, structLinearColor, cdoSysLib, fnIsValid, fnIsUsageType, fnGetRankDesc,
+    SyncFunctionDeps(uberFunc, clsPerkAsset, structLinearColor, cdoSysLib, fnIsValid, fnGetObjName, fnIsUsageType, fnGetRankDesc,
         cdoTextLib, fnConvTextToStr, fnConvStrToText, cdoStrLib, fnBuildStrInt, fnConcatStr,
         fnReplace, fnFindSubstr, fnLeft, fnRightChop, fnStartsWith,
         cdoIntlLib, fnGetCurrLang, cdoMathLib, fnAddInt, fnLessInt, fnGreaterEqualInt, fnGreaterInt,
@@ -410,6 +505,8 @@ static void BuildPerkIcon(string baseDir, string outDir)
     var clsPerkAsset = EnsureClass(asset, "/Script/FSD", "PerkAsset");
     var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
     var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+    var clsStrLib = EnsureClass(asset, "/Script/Engine", "KismetStringLibrary");
+    var cdoStrLib = EnsureCdo(asset, "/Script/Engine", "KismetStringLibrary");
     var clsWidgetBpLib = EnsureClass(asset, "/Script/UMG", "WidgetBlueprintLibrary");
     var cdoWidgetBpLib = EnsureCdo(asset, "/Script/UMG", "WidgetBlueprintLibrary");
     var clsWidget = EnsureClass(asset, "/Script/UMG", "Widget");
@@ -418,6 +515,8 @@ static void BuildPerkIcon(string baseDir, string outDir)
     var clsPerkTooltip = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/PerkTooltip", "PerkTooltip_C");
 
     var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+    var fnGetObjName = EnsureFunction(asset, clsSysLib, "GetObjectName");
+    var fnStartsWith = EnsureFunction(asset, clsStrLib, "StartsWith");
     var fnIsUsageType = EnsureFunction(asset, clsPerkAsset, "IsUsageType");
     var fnSetObjProp = EnsureFunction(asset, clsSysLib, "SetObjectPropertyByName");
     var fnSetIntProp = EnsureFunction(asset, clsSysLib, "SetIntPropertyByName");
@@ -438,12 +537,17 @@ static void BuildPerkIcon(string baseDir, string outDir)
     clsProps.Add(MakeObjectProp(asset, clsIdx, "TooltipRef", clsPerkTooltip, widgetPropFlags));
     clsExp.LoadedProperties = clsProps.ToArray();
 
+    var strLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
     var entryPointProp = uberFunc.LoadedProperties.First(p => p.Name.ToString() == "EntryPoint");
     uberFunc.LoadedProperties = new FProperty[]
     {
         entryPointProp,
         MakeBoolProp(asset, "Temp_bValid"),
+        MakeBoolProp(asset, "Temp_bPassive"),
         MakeBoolProp(asset, "Temp_bActive"),
+        MakeBoolProp(asset, "Temp_bProf"),
+        MakeBoolProp(asset, "Temp_bCond"),
+        MakeGenericProp(asset, "StrProperty", "Temp_ObjName", 16, strLocalFlags),
         MakeObjectProp(asset, uberIdx, "Temp_Tip", clsPerkTooltip, widgetPropFlags),
     };
 
@@ -460,9 +564,39 @@ static void BuildPerkIcon(string baseDir, string outDir)
         Ctx(asset, Inst(asset, clsIdx, "Perk"), Inst(asset, clsPerkAsset, "Icon")),
         new EX_False()));
 
-    // Passive = Magenta (sRGB #D64974 -> Linear 0.67, 0.068, 0.17); Active = Cyan (sRGB #58C4C6 -> Linear 0.10, 0.55, 0.57)
+    // Passive = Magenta; Active = Cyan; Season 7 Proficiency = Official 4-category colors
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bPassive"),
+        CallOn(asset, Inst(asset, clsIdx, "Perk"), fnIsUsageType, ByteConst(0))));
     asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bActive"),
         CallOn(asset, Inst(asset, clsIdx, "Perk"), fnIsUsageType, ByteConst(1))));
+    asm.Emit(Let(Local(asset, uberIdx, "Temp_ObjName"),
+        CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Inst(asset, clsIdx, "Perk"))));
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bProf"),
+        CallOn(asset, ObjConst(cdoStrLib), fnStartsWith,
+            Local(asset, uberIdx, "Temp_ObjName"), StrConst("Proficiency_"), ByteConst(1))));
+    asm.JumpIfNot("piChkUsage", Local(asset, uberIdx, "Temp_bProf"));
+    asm.Jump("piDoColor");
+    asm.Label("piChkUsage");
+    asm.JumpIfNot("piChkNotAct", Local(asset, uberIdx, "Temp_bPassive"));
+    asm.Jump("piDoColor");
+    asm.Label("piChkNotAct");
+    asm.JumpIfNot("piMarkProf", Local(asset, uberIdx, "Temp_bActive"));
+    asm.Jump("piDoColor");
+    asm.Label("piMarkProf");
+    asm.Emit(LetBool(Local(asset, uberIdx, "Temp_bProf"), new EX_True()));
+
+    asm.Label("piDoColor");
+    asm.JumpIfNot("piNormalColor", Local(asset, uberIdx, "Temp_bProf"));
+    // Unified Season 7 Proficiency badge: Gold/Amber fill + bright Gold border (clearly distinct from Red Passive & Blue Active)
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_0"), fnSetBrushColor,
+        LinearColorConst(structLinearColor, 1.00f, 0.86f, 0.24f, 1.0f)));
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "BorderBackground"), fnSetBrushColor,
+        LinearColorConst(structLinearColor, 0.82f, 0.56f, 0.06f, 1.0f)));
+    asm.Jump("afterBgColor");
+
+    asm.Label("piNormalColor");
+    asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_0"), fnSetBrushColor,
+        LinearColorConst(structLinearColor, 0.85f, 0.85f, 0.88f, 0.85f)));
     asm.Emit(CallOn(asset, Inst(asset, clsIdx, "BorderBackground"), fnSetBrushColor,
         LinearColorConst(structLinearColor, 0.67f, 0.068f, 0.17f, 1.0f)));
     asm.JumpIfNot("afterBgColor", Local(asset, uberIdx, "Temp_bActive"));
@@ -500,11 +634,11 @@ static void BuildPerkIcon(string baseDir, string outDir)
 
     AddEventDestruct(asset, clsExp, constructFunc, clsIdx, uberIdx, clsUserWidget, destructOff);
 
-    SyncFunctionDeps(uberFunc, clsPerkAsset, structLinearColor, cdoSysLib, fnIsValid, fnIsUsageType,
+    SyncFunctionDeps(uberFunc, clsPerkAsset, structLinearColor, cdoSysLib, fnIsValid, fnGetObjName, cdoStrLib, fnStartsWith, fnIsUsageType,
         fnSetObjProp, fnSetIntProp, cdoWidgetBpLib, fnCreateWidget, clsPerkTooltip, fnSetToolTip, fnSetVisibility, fnSetBrushColor);
     SyncExportDeps(clsExp, clsPerkAsset, clsPerkTooltip);
 
-    foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StructProperty", "ObjectProperty", "Vector2D", "LinearColor", "Margin" })
+    foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StrProperty", "StructProperty", "ObjectProperty", "Vector2D", "LinearColor", "Margin" })
         asset.AddNameReference(FString.FromString(n));
 
     string outPath = Path.Combine(outDir, "PerkIcon.uasset");
@@ -759,6 +893,7 @@ static void BuildPerkStrip(string baseDir, string outDir)
         MakeGenericProp(asset, "IntProperty", "L_Rank", 4, intLocalFlags),
         MakeByteProp(asset, "L_WantUsage", EnsureEnum(asset, "/Script/FSD", "EPerkUsageType"), intLocalFlags),
         MakeBoolProp(asset, "L_Cond"),
+        MakeBoolProp(asset, "L_IsProf"),
         MakeBoolProp(asset, "L_IsLocal"),
         MakeBoolProp(asset, "L_IsZh"),
         MakeGenericProp(asset, "StrProperty", "L_PSName", 16, strLocalFlags),
@@ -875,9 +1010,9 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Len"),
         CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "L_Tokens"))));
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "L_Len"), IntConst(24))));
+        CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "L_Len"), IntConst(32))));
     asm.JumpIfNot("syncCapOk", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Len"), IntConst(24)));
+    asm.Emit(Let(Local(asset, uberIdx, "L_Len"), IntConst(32)));
     asm.Label("syncCapOk");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt, Local(asset, uberIdx, "L_Len"), new EX_IntZero())));
@@ -891,14 +1026,8 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), new EX_IntZero()));
     asm.Label("syncPassLoop");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(3))));
     asm.JumpIfNot("branchNative", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
-    asm.JumpIfNot("syncWantSet", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(0)));
-    asm.Label("syncWantSet");
 
     asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), new EX_IntZero()));
     asm.Label("syncTokLoop");
@@ -928,11 +1057,8 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         Ctx(asset, Local(asset, uberIdx, "L_Perk"), Inst(asset, clsPerkAsset, "bIsEquippable"))));
     asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnIsUsageType, Local(asset, uberIdx, "L_WantUsage"))));
-    asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_ObjName"),
-        CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Local(asset, uberIdx, "L_Perk"))));
+    EmitPerkMatchesPass(asset, asm, uberIdx, cdoSysLib, fnGetObjName, cdoStrLib, fnStartsWith, cdoMathLib, fnEqInt, fnIsUsageType,
+        "L_Perk", "L_Pass", "L_ObjName", "L_IsProf", "L_Cond", "sp", "syncAvailNext");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoStrLib), fnEqStr, Local(asset, uberIdx, "L_ObjName"), Local(asset, uberIdx, "L_TokName"))));
     asm.JumpIfNot("syncAvailNext", Local(asset, uberIdx, "L_Cond"));
@@ -952,7 +1078,7 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
     asm.Jump("syncPassLoop");
 
-    // Branch 2 (fallback): Native SaveGameStateComponent.EquippedPerks (Passive first: Pass 0 = 0, Active second: Pass 1 = 1)
+    // Branch 2 (fallback): Native SaveGameStateComponent.EquippedPerks (Pass 0=Passive, 1=Active, 2=Proficiency)
     asm.Label("branchNative");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Added"), new EX_IntZero())));
@@ -969,14 +1095,8 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), new EX_IntZero()));
     asm.Label("natPassLoop");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(3))));
     asm.JumpIfNot("branchLocal", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
-    asm.JumpIfNot("natWantSet", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(0)));
-    asm.Label("natWantSet");
 
     asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), new EX_IntZero()));
     asm.Label("natItemLoop");
@@ -994,9 +1114,8 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         Ctx(asset, Local(asset, uberIdx, "L_Perk"), Inst(asset, clsPerkAsset, "bIsEquippable"))));
     asm.JumpIfNot("natItemNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnIsUsageType, Local(asset, uberIdx, "L_WantUsage"))));
-    asm.JumpIfNot("natItemNext", Local(asset, uberIdx, "L_Cond"));
+    EmitPerkMatchesPass(asset, asm, uberIdx, cdoSysLib, fnGetObjName, cdoStrLib, fnStartsWith, cdoMathLib, fnEqInt, fnIsUsageType,
+        "L_Perk", "L_Pass", "L_ObjName", "L_IsProf", "L_Cond", "np", "natItemNext");
 
     asm.Emit(Let(Local(asset, uberIdx, "L_Rank"),
         CallOn(asset, ObjConst(cdoMathLib), fnByteToInt,
@@ -1010,7 +1129,7 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
     asm.Jump("natPassLoop");
 
-    // Branch 3: Local fallback via UPerkFunctionLibrary::GetCharacterEquippedPerks (Passive first, Active second)
+    // Branch 3: Local fallback via UPerkFunctionLibrary::GetCharacterEquippedPerks (Pass 0=Passive, 1=Active, 2=Proficiency)
     asm.Label("branchLocal");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Added"), new EX_IntZero())));
@@ -1033,14 +1152,8 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), new EX_IntZero()));
     asm.Label("locPassLoop");
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
+        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(3))));
     asm.JumpIfNot("locAfterLoop", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
-    asm.JumpIfNot("locWantSet", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(0)));
-    asm.Label("locWantSet");
 
     asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), new EX_IntZero()));
     asm.Label("locItemLoop");
@@ -1055,9 +1168,8 @@ static void BuildPerkStrip(string baseDir, string outDir)
     asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
         Ctx(asset, Local(asset, uberIdx, "L_Perk"), Inst(asset, clsPerkAsset, "bIsEquippable"))));
     asm.JumpIfNot("locItemNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnIsUsageType, Local(asset, uberIdx, "L_WantUsage"))));
-    asm.JumpIfNot("locItemNext", Local(asset, uberIdx, "L_Cond"));
+    EmitPerkMatchesPass(asset, asm, uberIdx, cdoSysLib, fnGetObjName, cdoStrLib, fnStartsWith, cdoMathLib, fnEqInt, fnIsUsageType,
+        "L_Perk", "L_Pass", "L_ObjName", "L_IsProf", "L_Cond", "lp", "locItemNext");
 
     asm.Emit(Let(Local(asset, uberIdx, "L_Rank"),
         CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnGetCurrentRank, new EX_Self())));
@@ -1217,500 +1329,4 @@ static void EmitAddPerkIcon(
         CallOn(asset, Inst(asset, clsIdx, "WrapBox_Perks"), fnAddChildToWrapBox, Local(asset, uberIdx, "L_IconWidget"))));
     asm.Emit(Let(Local(asset, uberIdx, "L_Added"),
         CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Added"), new EX_IntOne())));
-}
-
-// ============================================================================
-// 4. LoadoutPlayers.uasset (minimal zero-offset trampoline at @1710)
-// ============================================================================
-static void BuildLoadoutPlayers(string baseDir, string outDir)
-{
-    var asset = new UAsset(Path.Combine(baseDir, "LoadoutPlayers.uasset"), EngineVersion.VER_UE4_27);
-    var uberFunc = (FunctionExport)asset.Exports[0];
-    var uberIdx = FPackageIndex.FromExport(0);
-    var clsIdx = FPackageIndex.FromExport(3);
-
-    var clsPerkStrip = EnsureWidgetBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/PerkStrip", "PerkStrip_C");
-    var cdoWidgetBpLib = EnsureCdo(asset, "/Script/UMG", "WidgetBlueprintLibrary");
-    var fnCreate = EnsureFunction(asset, EnsureClass(asset, "/Script/UMG", "WidgetBlueprintLibrary"), "Create");
-    var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
-    var fnSetStrProp = EnsureFunction(asset, EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary"), "SetStringPropertyByName");
-    var fnSetObjProp = EnsureFunction(asset, EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary"), "SetObjectPropertyByName");
-    var fnAddChildToGrid = EnsureFunction(asset, EnsureClass(asset, "/Script/UMG", "GridPanel"), "AddChildToGrid");
-    var fnSetColSpan = EnsureFunction(asset, EnsureClass(asset, "/Script/UMG", "GridSlot"), "SetColumnSpan");
-    var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
-    var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
-    var fnMulInt = EnsureFunction(asset, clsMathLib, "Multiply_IntInt");
-    var fnDivInt = EnsureFunction(asset, clsMathLib, "Divide_IntInt");
-    var structBiBuild = EnsureImport(asset, "/Script/Engine", "UserDefinedStruct", "BI_Build",
-        EnsurePackage(asset, "/Game/_AssemblyStorm/BuildInspector/Build/BI_Build"));
-
-    AddLocalProps(uberFunc, MakeObjectProp(asset, uberIdx, "Temp_PerkStrip", clsPerkStrip,
-        EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_InstancedReference | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash));
-
-    var code = uberFunc.ScriptBytecode.ToList();
-    int idx1710 = -1;
-    uint off = 0;
-    uint trampOff = 0;
-    int endIdx = -1;
-    for (int i = 0; i < code.Count; i++)
-    {
-        if (off == 1710) idx1710 = i;
-        if (code[i] is EX_EndOfScript)
-        {
-            endIdx = i;
-            trampOff = off;
-            break;
-        }
-        off += code[i].GetSize(asset);
-    }
-    if (idx1710 < 0 || endIdx < 0)
-        throw new Exception($"Expected @1710 and EX_EndOfScript in LoadoutPlayers (idx1710={idx1710}, endIdx={endIdx})");
-
-    var orig1710 = code[idx1710];
-    uint origSize = orig1710.GetSize(asset);
-    if (origSize < 5) throw new Exception($"Unexpected @1710 size: {origSize}");
-
-    var patch = new List<KismetExpression> { new EX_Jump { CodeOffset = trampOff } };
-    for (uint k = 0; k < origSize - 5; k++) patch.Add(new EX_Nothing());
-    code.RemoveAt(idx1710);
-    code.InsertRange(idx1710, patch);
-    endIdx += patch.Count - 1;
-
-    var tramp = new List<KismetExpression>
-    {
-        LetObj(Local(asset, uberIdx, "Temp_PerkStrip"),
-            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreate,
-                new EX_Self(), ObjConst(clsPerkStrip), new EX_NoObject())),
-
-        CallOn(asset, ObjConst(cdoSysLib), fnSetStrProp,
-            Local(asset, uberIdx, "Temp_PerkStrip"),
-            NameConst(asset, "PlayerName"),
-            StructMember(asset, structBiBuild, "Name_9_3EC4DF35C3F3455F8038B36923A8C3FD", Local(asset, uberIdx, "CallFunc_Array_Get_Item"))),
-
-        CallOn(asset, ObjConst(cdoSysLib), fnSetObjProp,
-            Local(asset, uberIdx, "Temp_PerkStrip"),
-            NameConst(asset, "CharacterID"),
-            StructMember(asset, structBiBuild, "Character_2_FAF67D9942B348FF8EB3FF98C2994FE8", Local(asset, uberIdx, "CallFunc_Array_Get_Item"))),
-
-        Let(Local(asset, uberIdx, "CallFunc_Multiply_IntInt_ReturnValue"),
-            CallStatic(fnMulInt, Local(asset, uberIdx, "Temp_int_Array_Index_Variable_1"), IntConst(3))),
-
-        Let(Local(asset, uberIdx, "CallFunc_Add_IntInt_ReturnValue_2"),
-            CallStatic(fnAddInt, Local(asset, uberIdx, "CallFunc_Array_Length_ReturnValue_1"), new EX_IntOne())),
-        Let(Local(asset, uberIdx, "CallFunc_Divide_IntInt_ReturnValue"),
-            CallStatic(fnDivInt, Local(asset, uberIdx, "CallFunc_Add_IntInt_ReturnValue_2"), IntConst(2))),
-        Let(Local(asset, uberIdx, "CallFunc_Add_IntInt_ReturnValue_3"),
-            CallStatic(fnAddInt, Local(asset, uberIdx, "CallFunc_Divide_IntInt_ReturnValue"), new EX_IntOne())),
-
-        LetObj(Local(asset, uberIdx, "CallFunc_AddChildToGrid_ReturnValue_1"),
-            CallOn(asset, Inst(asset, clsIdx, "Grid"), fnAddChildToGrid,
-                Local(asset, uberIdx, "Temp_PerkStrip"),
-                Local(asset, uberIdx, "CallFunc_Add_IntInt_ReturnValue_3"),
-                Local(asset, uberIdx, "CallFunc_Multiply_IntInt_ReturnValue"))),
-
-        CallOn(asset, Local(asset, uberIdx, "CallFunc_AddChildToGrid_ReturnValue_1"), fnSetColSpan, IntConst(2)),
-
-        orig1710,
-        new EX_Jump { CodeOffset = 1752 }
-    };
-
-    code.InsertRange(endIdx, tramp);
-    uberFunc.ScriptBytecode = code.ToArray();
-    SyncFunctionDeps(uberFunc, clsPerkStrip);
-
-    string outPath = Path.Combine(outDir, "LoadoutPlayers.uasset");
-    asset.Write(outPath);
-    Console.WriteLine($"Wrote {outPath} (trampOff={trampOff})");
-}
-
-// ============================================================================
-// 5. LoadoutPage.uasset (zero-offset HubPageClosed cleanup -> VerticalBox_2.ClearChildren)
-//    Fixes stuck Slate tooltip following cursor when closing Mod Hub via H!
-// ============================================================================
-static void BuildLoadoutPage(string baseDir, string outDir)
-{
-    var asset = new UAsset(Path.Combine(baseDir, "LoadoutPage.uasset"), EngineVersion.VER_UE4_27);
-    var uberFunc = (FunctionExport)asset.Exports[0];
-    var hubClosedFunc = (FunctionExport)asset.Exports[3];
-    var clsIdx = FPackageIndex.FromExport(6);
-
-    if (hubClosedFunc.ObjectName.ToString() != "HubPageClosed")
-        throw new Exception($"Expected Export 4 to be HubPageClosed, got {hubClosedFunc.ObjectName}");
-
-    var code = uberFunc.ScriptBytecode.ToList();
-    uint off = 0;
-    uint trampOff = 0;
-    int endIdx = -1;
-    for (int i = 0; i < code.Count; i++)
-    {
-        if (code[i] is EX_EndOfScript)
-        {
-            endIdx = i;
-            trampOff = off;
-            break;
-        }
-        off += code[i].GetSize(asset);
-    }
-    if (endIdx < 0)
-        throw new Exception("Expected EX_EndOfScript in ExecuteUbergraph_LoadoutPage");
-
-    // Append VerticalBox_2.ClearChildren() + EX_PopExecutionFlow right before EX_EndOfScript
-    var tramp = new List<KismetExpression>
-    {
-        CallVirtOn(asset, Inst(asset, clsIdx, "VerticalBox_2"), "ClearChildren"),
-        new EX_PopExecutionFlow()
-    };
-    code.InsertRange(endIdx, tramp);
-    uberFunc.ScriptBytecode = code.ToArray();
-
-    // Redirect HubPageClosed EntryPoint (1734 -> trampOff) with zero offset shifts in 0..1865
-    if (hubClosedFunc.ScriptBytecode[0] is EX_LocalFinalFunction lf && lf.Parameters.Length == 1 && lf.Parameters[0] is EX_IntConst ep)
-    {
-        ep.Value = (int)trampOff;
-    }
-    else
-    {
-        throw new Exception("Unexpected bytecode in HubPageClosed");
-    }
-
-    string outPath = Path.Combine(outDir, "LoadoutPage.uasset");
-    asset.Write(outPath);
-    Console.WriteLine($"Wrote {outPath} (HubPageClosed -> @{trampOff})");
-}
-
-// ============================================================================
-// 6. BuildInspector.uasset (v3 cross-player perk sync sender via native LevelGenerationState)
-//    - Hooks ReceiveBeginPlay (zero-offset) to register K2_SetTimer("SyncLocalPerks", 3.0s, loop, delay=2.0s)
-//    - Hooks ModHubOpened (zero-offset) to trigger immediate SyncLocalPerks on pressing H
-//    - Guards loading screen (only sends when IsOnSpaceRig || HasGeneratedLevel)
-//    - Diff-guarded (0 RPCs when LevelGenerationState already matches encoded payload)
-//    - Sends "BIP1|NONE" when player explicitly has 0 active/passive perks equipped
-// ============================================================================
-static void BuildBuildInspector(string baseDir, string outDir)
-{
-    var asset = new UAsset(Path.Combine(baseDir, "BuildInspector.uasset"), EngineVersion.VER_UE4_27);
-    var uberFunc = (FunctionExport)asset.Exports[0];
-    var beginPlayFunc = (FunctionExport)asset.Exports[1];
-    var modHubOpenedFunc = (FunctionExport)asset.Exports[2];
-    var clsExp = (ClassExport)asset.Exports[7];
-    var uberIdx = FPackageIndex.FromExport(0);
-    var clsIdx = FPackageIndex.FromExport(7);
-
-    if (uberFunc.ObjectName.ToString() != "ExecuteUbergraph_BuildInspector")
-        throw new Exception($"Expected Export 0 to be ExecuteUbergraph_BuildInspector, got {uberFunc.ObjectName}");
-    if (beginPlayFunc.ObjectName.ToString() != "ReceiveBeginPlay")
-        throw new Exception($"Expected Export 1 to be ReceiveBeginPlay, got {beginPlayFunc.ObjectName}");
-    if (modHubOpenedFunc.ObjectName.ToString() != "ModHubOpened")
-        throw new Exception($"Expected Export 2 to be ModHubOpened, got {modHubOpenedFunc.ObjectName}");
-
-    var clsGameplayStatics = EnsureClass(asset, "/Script/Engine", "GameplayStatics");
-    var cdoGameplayStatics = EnsureCdo(asset, "/Script/Engine", "GameplayStatics");
-    var clsPlayerController = EnsureClass(asset, "/Script/Engine", "PlayerController");
-    var clsController = EnsureClass(asset, "/Script/Engine", "Controller");
-    var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
-    var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
-    var clsArrLib = EnsureClass(asset, "/Script/Engine", "KismetArrayLibrary");
-    var cdoArrLib = EnsureCdo(asset, "/Script/Engine", "KismetArrayLibrary");
-    var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
-    var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
-    var clsStrLib = EnsureClass(asset, "/Script/Engine", "KismetStringLibrary");
-    var cdoStrLib = EnsureCdo(asset, "/Script/Engine", "KismetStringLibrary");
-    var structTimerHandle = EnsureScriptStruct(asset, "/Script/Engine", "TimerHandle");
-
-    var clsFsdPC = EnsureClass(asset, "/Script/FSD", "FSDPlayerController");
-    var clsFsdPS = EnsureClass(asset, "/Script/FSD", "FSDPlayerState");
-    var clsPlayerChar = EnsureClass(asset, "/Script/FSD", "PlayerCharacter");
-    var clsPlayerCharId = EnsureClass(asset, "/Script/FSD", "PlayerCharacterID");
-    var clsPerkFuncLib = EnsureClass(asset, "/Script/FSD", "PerkFunctionLibrary");
-    var cdoPerkFuncLib = EnsureCdo(asset, "/Script/FSD", "PerkFunctionLibrary");
-    var clsPerkAsset = EnsureClass(asset, "/Script/FSD", "PerkAsset");
-    var enumUsageType = EnsureEnum(asset, "/Script/FSD", "EPerkUsageType");
-
-    var fnSetTimer = EnsureFunction(asset, clsSysLib, "K2_SetTimer");
-    var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
-    var fnGetObjName = EnsureFunction(asset, clsSysLib, "GetObjectName");
-    var fnGetPlayerController = EnsureFunction(asset, clsGameplayStatics, "GetPlayerController");
-    var fnSetGenStatus = EnsureFunction(asset, clsFsdPC, "Server_SetGenerationStatus");
-    var fnGetSelectedCharId = EnsureFunction(asset, clsFsdPS, "GetSelectedCharacterID");
-    var fnGetCharEquippedPerks = EnsureFunction(asset, clsPerkFuncLib, "GetCharacterEquippedPerks");
-    var fnIsUsageType = EnsureFunction(asset, clsPerkAsset, "IsUsageType");
-    var fnGetCurrentRank = EnsureFunction(asset, clsPerkAsset, "GetCurrentRank");
-    var fnArrLen = EnsureFunction(asset, clsArrLib, "Array_Length");
-    var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
-    var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
-    var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
-    var fnEqInt = EnsureFunction(asset, clsMathLib, "EqualEqual_IntInt");
-    var fnConcatStr = EnsureFunction(asset, clsStrLib, "Concat_StrStr");
-    var fnBuildStrInt = EnsureFunction(asset, clsStrLib, "BuildString_Int");
-    var fnEqStr = EnsureFunction(asset, clsStrLib, "EqualEqual_StrStr");
-
-    var objLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
-    var intLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
-    var strLocalFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
-
-    AddLocalProps(uberFunc,
-        MakeStructProp(asset, "L_TimerHandle", structTimerHandle, 8),
-        MakeObjectProp(asset, uberIdx, "L_LocalPC", clsPlayerController, objLocalFlags),
-        MakeObjectProp(asset, uberIdx, "L_FsdPC", clsFsdPC, objLocalFlags),
-        MakeObjectProp(asset, uberIdx, "L_LocalPS", clsFsdPS, objLocalFlags),
-        MakeObjectProp(asset, uberIdx, "L_PlayerChar", clsPlayerChar, objLocalFlags),
-        MakeObjectProp(asset, uberIdx, "L_CharID", clsPlayerCharId, objLocalFlags),
-        MakeArrayProp(asset, "L_Perks", MakeObjectProp(asset, uberIdx, "L_Perks", clsPerkAsset, objLocalFlags)),
-        MakeObjectProp(asset, uberIdx, "L_Perk", clsPerkAsset, objLocalFlags),
-        MakeGenericProp(asset, "IntProperty", "L_Len", 4, intLocalFlags),
-        MakeGenericProp(asset, "IntProperty", "L_Idx", 4, intLocalFlags),
-        MakeGenericProp(asset, "IntProperty", "L_Pass", 4, intLocalFlags),
-        MakeGenericProp(asset, "IntProperty", "L_Count", 4, intLocalFlags),
-        MakeGenericProp(asset, "IntProperty", "L_Rank", 4, intLocalFlags),
-        MakeByteProp(asset, "L_WantUsage", enumUsageType, intLocalFlags),
-        MakeBoolProp(asset, "L_Cond"),
-        MakeGenericProp(asset, "StrProperty", "L_ObjName", 16, strLocalFlags),
-        MakeGenericProp(asset, "StrProperty", "L_Payload", 16, strLocalFlags),
-        MakeGenericProp(asset, "StrProperty", "L_CurState", 16, strLocalFlags));
-    uberFunc.FunctionFlags |= EFunctionFlags.FUNC_HasDefaults;
-
-    var code = uberFunc.ScriptBytecode.ToList();
-    uint off = 0;
-    uint trampOff = 0;
-    uint retOff = 0;
-    int endIdx = -1;
-    for (int i = 0; i < code.Count; i++)
-    {
-        if (code[i] is EX_Return) retOff = off;
-        if (code[i] is EX_EndOfScript)
-        {
-            endIdx = i;
-            trampOff = off;
-            break;
-        }
-        off += code[i].GetSize(asset);
-    }
-    if (endIdx < 0 || retOff == 0)
-        throw new Exception($"Unexpected ExecuteUbergraph_BuildInspector layout (endIdx={endIdx}, retOff={retOff})");
-
-    int origBeginPlayEntry;
-    if (beginPlayFunc.ScriptBytecode[0] is EX_LocalFinalFunction bpLf && bpLf.Parameters.Length == 1 && bpLf.Parameters[0] is EX_IntConst bpEp)
-        origBeginPlayEntry = bpEp.Value;
-    else
-        throw new Exception("Unexpected bytecode in ReceiveBeginPlay");
-
-    var asm = new KismetAssembler(asset);
-
-    // 1) ReceiveBeginPlay hook: arm looping 3.0s timer (initial delay 2.0s) then jump to original ReceiveBeginPlay
-    asm.Label("beginPlayHook");
-    asm.Emit(Let(Local(asset, uberIdx, "L_TimerHandle"),
-        CallOn(asset, ObjConst(cdoSysLib), fnSetTimer,
-            new EX_Self(),
-            StrConst("SyncLocalPerks"),
-            FloatConst(3.0f),
-            new EX_True(),
-            FloatConst(2.0f),
-            FloatConst(0.0f))));
-    asm.Emit(new EX_Jump { CodeOffset = (uint)origBeginPlayEntry });
-
-    // 2) SyncLocalPerks custom event & ModHubOpened immediate diff check
-    asm.Label("syncEntry");
-    asm.Emit(LetObj(Local(asset, uberIdx, "L_LocalPC"),
-        CallOn(asset, ObjConst(cdoGameplayStatics), fnGetPlayerController, new EX_Self(), new EX_IntZero())));
-    asm.Emit(LetObj(Local(asset, uberIdx, "L_FsdPC"), DynCast(clsFsdPC, Local(asset, uberIdx, "L_LocalPC"))));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_FsdPC"))));
-    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
-
-    asm.Emit(LetObj(Local(asset, uberIdx, "L_LocalPS"),
-        DynCast(clsFsdPS, Ctx(asset, Local(asset, uberIdx, "L_LocalPC"), Inst(asset, clsController, "PlayerState")))));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_LocalPS"))));
-    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
-
-    // Guard: never write during cave generation / late-join loading screen
-    // Allow when IsOnSpaceRig || HasGeneratedLevel (Host) || IsValid(PlayerCharacter) (Replicated to all clients once spawned)
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "IsOnSpaceRig"))));
-    asm.JumpIfNot("checkHasGen", Local(asset, uberIdx, "L_Cond"));
-    asm.Jump("syncReady");
-    asm.Label("checkHasGen");
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "HasGeneratedLevel"))));
-    asm.JumpIfNot("checkPlayerChar", Local(asset, uberIdx, "L_Cond"));
-    asm.Jump("syncReady");
-    asm.Label("checkPlayerChar");
-    asm.Emit(LetObj(Local(asset, uberIdx, "L_PlayerChar"),
-        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "PlayerCharacter"))));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_PlayerChar"))));
-    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
-
-    asm.Label("syncReady");
-    asm.Emit(LetObj(Local(asset, uberIdx, "L_CharID"), CallOn(asset, Local(asset, uberIdx, "L_LocalPS"), fnGetSelectedCharId)));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_CharID"))));
-    asm.JumpIfNot("syncDone", Local(asset, uberIdx, "L_Cond"));
-
-    asm.Emit(Let(Local(asset, uberIdx, "L_Perks"),
-        CallOn(asset, ObjConst(cdoPerkFuncLib), fnGetCharEquippedPerks, new EX_Self(), Local(asset, uberIdx, "L_CharID"))));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Len"),
-        CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "L_Perks"))));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Count"), new EX_IntZero()));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"), StrConst("")));
-
-    // Canonical order: Pass 0 = Passive (0), Pass 1 = Active (1)
-    asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), new EX_IntZero()));
-    asm.Label("encPassLoop");
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Pass"), IntConst(2))));
-    asm.JumpIfNot("encFinish", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(1)));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Pass"), new EX_IntZero())));
-    asm.JumpIfNot("encWantSet", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_WantUsage"), ByteConst(0)));
-    asm.Label("encWantSet");
-
-    asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), new EX_IntZero()));
-    asm.Label("encItemLoop");
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Idx"), Local(asset, uberIdx, "L_Len"))));
-    asm.JumpIfNot("encPassNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "L_Count"), IntConst(24))));
-    asm.JumpIfNot("encFinish", Local(asset, uberIdx, "L_Cond"));
-
-    asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
-        Local(asset, uberIdx, "L_Perks"), Local(asset, uberIdx, "L_Idx"), Local(asset, uberIdx, "L_Perk")));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_Perk"))));
-    asm.JumpIfNot("encItemNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        Ctx(asset, Local(asset, uberIdx, "L_Perk"), Inst(asset, clsPerkAsset, "bIsEquippable"))));
-    asm.JumpIfNot("encItemNext", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnIsUsageType, Local(asset, uberIdx, "L_WantUsage"))));
-    asm.JumpIfNot("encItemNext", Local(asset, uberIdx, "L_Cond"));
-
-    asm.Emit(Let(Local(asset, uberIdx, "L_ObjName"),
-        CallOn(asset, ObjConst(cdoSysLib), fnGetObjName, Local(asset, uberIdx, "L_Perk"))));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Rank"),
-        CallOn(asset, Local(asset, uberIdx, "L_Perk"), fnGetCurrentRank, new EX_Self())));
-
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Count"), new EX_IntZero())));
-    asm.JumpIfNot("encAppendComma", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
-        CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, StrConst("BIP1|"), Local(asset, uberIdx, "L_ObjName"))));
-    asm.Jump("encAppendRank");
-
-    asm.Label("encAppendComma");
-    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
-        CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "L_Payload"), StrConst(","))));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
-        CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "L_Payload"), Local(asset, uberIdx, "L_ObjName"))));
-
-    asm.Label("encAppendRank");
-    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"),
-        CallOn(asset, ObjConst(cdoStrLib), fnBuildStrInt,
-            Local(asset, uberIdx, "L_Payload"), StrConst(":"), Local(asset, uberIdx, "L_Rank"), StrConst(""))));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Count"),
-        CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Count"), new EX_IntOne())));
-
-    asm.Label("encItemNext");
-    asm.Emit(Let(Local(asset, uberIdx, "L_Idx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Idx"), new EX_IntOne())));
-    asm.Jump("encItemLoop");
-    asm.Label("encPassNext");
-    asm.Emit(Let(Local(asset, uberIdx, "L_Pass"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "L_Pass"), new EX_IntOne())));
-    asm.Jump("encPassLoop");
-
-    asm.Label("encFinish");
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "L_Count"), new EX_IntZero())));
-    asm.JumpIfNot("encDiffCheck", Local(asset, uberIdx, "L_Cond"));
-    asm.Emit(Let(Local(asset, uberIdx, "L_Payload"), StrConst("BIP1|NONE")));
-
-    asm.Label("encDiffCheck");
-    asm.Emit(Let(Local(asset, uberIdx, "L_CurState"),
-        Ctx(asset, Local(asset, uberIdx, "L_LocalPS"), Inst(asset, clsFsdPS, "LevelGenerationState"))));
-    asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-        CallOn(asset, ObjConst(cdoStrLib), fnEqStr, Local(asset, uberIdx, "L_CurState"), Local(asset, uberIdx, "L_Payload"))));
-    asm.JumpIfNot("encSendRpc", Local(asset, uberIdx, "L_Cond"));
-    asm.Jump("syncDone");
-
-    asm.Label("encSendRpc");
-    asm.Emit(CallOn(asset, Local(asset, uberIdx, "L_FsdPC"), fnSetGenStatus,
-        Local(asset, uberIdx, "L_Payload"), FloatConst(1.0f)));
-
-    asm.Label("syncDone");
-    asm.Emit(new EX_Jump { CodeOffset = retOff });
-    asm.Emit(new EX_EndOfScript());
-
-    var appended = asm.Build(trampOff);
-    uint beginPlayHookOff = asm.GetLabelOffset("beginPlayHook");
-    uint syncEntryOff = asm.GetLabelOffset("syncEntry");
-
-    // Replace old EX_EndOfScript with appended instructions (already terminated by EX_EndOfScript)
-    code.RemoveAt(endIdx);
-    code.InsertRange(endIdx, appended);
-    uberFunc.ScriptBytecode = code.ToArray();
-
-    // Redirect ReceiveBeginPlay -> beginPlayHook, ModHubOpened -> syncEntry
-    ((EX_IntConst)((EX_LocalFinalFunction)beginPlayFunc.ScriptBytecode[0]).Parameters[0]).Value = (int)beginPlayHookOff;
-    if (modHubOpenedFunc.ScriptBytecode[0] is EX_LocalFinalFunction mhoLf && mhoLf.Parameters.Length == 1 && mhoLf.Parameters[0] is EX_IntConst mhoEp)
-        mhoEp.Value = (int)syncEntryOff;
-    else
-        throw new Exception("Unexpected bytecode in ModHubOpened");
-
-    AddCustomEvent(asset, clsExp, modHubOpenedFunc, clsIdx, uberIdx, "SyncLocalPerks", syncEntryOff);
-
-    if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structTimerHandle.Index))
-        uberFunc.SerializationBeforeSerializationDependencies.Add(structTimerHandle);
-    SyncFunctionDeps(uberFunc,
-        clsGameplayStatics, cdoGameplayStatics, clsPlayerController, clsController,
-        clsSysLib, cdoSysLib, clsArrLib, cdoArrLib, clsMathLib, cdoMathLib, clsStrLib, cdoStrLib, structTimerHandle,
-        clsFsdPC, clsFsdPS, clsPlayerChar, clsPlayerCharId, clsPerkFuncLib, cdoPerkFuncLib, clsPerkAsset, enumUsageType,
-        fnSetTimer, fnIsValid, fnGetObjName, fnGetPlayerController, fnSetGenStatus, fnGetSelectedCharId,
-        fnGetCharEquippedPerks, fnIsUsageType, fnGetCurrentRank, fnArrLen, fnArrGet, fnAddInt, fnLessInt, fnEqInt,
-        fnConcatStr, fnBuildStrInt, fnEqStr);
-
-    foreach (var n in new[] { "StructProperty", "ArrayProperty", "ByteProperty", "StrProperty", "IntProperty", "BoolProperty", "ObjectProperty", "TimerHandle" })
-        asset.AddNameReference(FString.FromString(n));
-
-    string outPath = Path.Combine(outDir, "BuildInspector.uasset");
-    asset.Write(outPath);
-    Console.WriteLine($"Wrote {outPath} (beginPlayHook=@{beginPlayHookOff}, SyncLocalPerks=@{syncEntryOff})");
-}
-
-static void SyncFunctionDeps(FunctionExport func, params FPackageIndex[] deps)
-{
-    foreach (var d in deps)
-    {
-        if (!func.CreateBeforeSerializationDependencies.Any(x => x.Index == d.Index))
-            func.CreateBeforeSerializationDependencies.Add(d);
-    }
-}
-
-static void SyncExportDeps(Export exp, params FPackageIndex[] deps)
-{
-    foreach (var d in deps)
-    {
-        if (!exp.CreateBeforeSerializationDependencies.Any(x => x.Index == d.Index))
-            exp.CreateBeforeSerializationDependencies.Add(d);
-    }
-}
-
-static void FixFuncMap(UAsset asset, ClassExport clsExp, string oldName, string newName)
-{
-    if (clsExp.FuncMap == null) return;
-    for (int i = 0; i < clsExp.FuncMap.Count; i++)
-    {
-        if (clsExp.FuncMap.Keys.ElementAt(i).ToString() == oldName)
-        {
-            var val = clsExp.FuncMap[i];
-            clsExp.FuncMap.RemoveAt(i);
-            clsExp.FuncMap.Insert(i, FName.FromString(asset, newName), val);
-            return;
-        }
-    }
-}
-
-static void SyncCreateDeps(Export exp, FPackageIndex clsIdx, FPackageIndex templateIdx)
-{
-    if (!exp.SerializationBeforeCreateDependencies.Any(x => x.Index == clsIdx.Index))
-        exp.SerializationBeforeCreateDependencies.Add(clsIdx);
-    if (!exp.SerializationBeforeCreateDependencies.Any(x => x.Index == templateIdx.Index))
-        exp.SerializationBeforeCreateDependencies.Add(templateIdx);
 }

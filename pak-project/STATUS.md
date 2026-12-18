@@ -2,26 +2,29 @@
 
 ## 阶段
 
-**v1.1.0（内部代号 v3.1）纯原生 `.pak` 全员互通版已通过全部单人、太空站大厅及任务内联机实机验收，准备发布至 GitHub 与 mod.io**。
+**`v2.0.0` 纯原生 `.pak` 正式版已完成全部 23 对资产字节码/EDL 审计、白名单打包与实机验收，待用户最终检阅后同步 GitHub 与 mod.io 发布**。
 
 ## 产物（本机）
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `pak-project/build/BIPerkExtension.pak` | 303,834 B | `431235E9D7BFE79D1D262D2C4BBE305FFE58AE3FE279BB1C12DFB733246BC03E` |
-| `pak-project/build/BIPerkExtension.zip` | 58,975 B | `A9AE6DB9BB2C59949E3734E694D16006A47CEEC4C698B7FBAD2C96FF1E490946` |
+| `pak-project/build/BIPerkExtension.pak` | 623,952 B | `2B976A5D27A1E1F6F64E9B483557E533E413BA0EF0560B612E78672625F78240` |
+| `pak-project/build/BIPerkExtension.zip` | 150 KB 级 | 与 `.pak` 同次打包生成 |
 
-PAK 含 48 个文件 / 24 对，挂载点 `../../../FSD/Content/`。
+PAK 含 **72 个文件 / 36 对**（含基线未改资产 + 23 对改造/新增资产），挂载点 `../../../FSD/Content/`，零 `AssetRegistry.bin`、零 `_ModHub/`。
 
 ## 构建方式
 
-纯 CLI 生成器（`.NET 8 + UAssetAPI 1.1.0`）基于不可变原版 cooked 基线生成 **6 对**改造资产，再由 `Build-Pak.ps1` 白名单混合打包：
+纯 CLI 生成器（`.NET 8 + UAssetAPI 1.1.0`）基于不可变原版 cooked 基线生成 **23 对**资产，再由 `Build-Pak.ps1` 白名单混合打包：
 
-1. `PerkTooltip`（克隆自 `ItemTooltip`）：64×64 着色图标、标题、中英副标题、富文本清理正文；未知/未携带特长模式折叠图标并显示说明。
-2. `PerkIcon`（克隆自 `LoadoutUpgrade`）：34×34 被动品红 / 主动青蓝风格块，`Destruct` 时清理 Tooltip，防止按 `H` 残留。
-3. `PerkStrip`：被动在前、主动在后，`WrapBox` 自动换行；读取优先级为：本机直读本地存档（0 延迟防客机 RPC 往返闪旧值）→ 队友优先解码 `LevelGenerationState` 的 `BIP1|` / `BIP1|NONE` → 未命中再回退原生 `EquippedPerks` → 明确 `BIP1|NONE`/本地 0 特长显示 `"-"` “未携带特长”徽标，未知队友显示 `"?"`（房主任务内正文精简为“未能捕获特长信息”）。
-4. `LoadoutPlayers`、`LoadoutPage`：把特长条插入每名玩家列下方并在关闭 Mod Hub 时清空子控件树防卡框。
-5. `BuildInspector`（v3.1 修复任务内客机守卫）：零偏移挂接 `ReceiveBeginPlay`（注册 `K2_SetTimer("SyncLocalPerks", 3.0s, loop, delay=2.0s)`）与 `ModHubOpened`（按 `H` 立即触发差分校验）；在 `IsOnSpaceRig || HasGeneratedLevel || IsValid(LocalPS.PlayerCharacter)` 时通过原生 `Server_SetGenerationStatus` 上报 `BIP1|<ObjName>:<Rank>,...` 或 `BIP1|NONE`，带差分守卫（一致时 0 RPC），零自定义复制 Actor，MintCat 混房零踢人。
+1. **配置存档与 H 菜单 UI2 配置页**：`BI_SettingsSave`、`LoadoutPage`、`SettingsHeaderRow`、`SettingsKeyRow`、`SettingsSwatchBtn`、`SettingsPresetRow`、`SettingsColorRow`、`SettingsSliderRow`、`SettingsModeRow`、`SettingsCheckRow`、`SettingsRowButton`
+   - 单键绑定（`SetAllowModifierKeys(false)` + 零初始化局部 `FInputChord`）、静态渐变/呼吸流光切换、6 套极光预设、3 组独立 RGB 滑块 + `0~255` SpinBox + 8 色快捷取色器、透明度（`10%–95%`，默认 `35%`）、浮窗缩放（`60%–140%`，默认 `100%`）、加点显示模式与 6 项独立展示开关、一键恢复默认。
+2. **极光清透浮窗与输入控制**：`OverlayWidget`、`BuildInspector`
+   - 0.015s 轮询全局按住快捷键（默认 `CapsLock`）呼出浮窗、中键（`MOUSE3`）居中切换光标、松开强制恢复 `GameOnly` 并清理 Tooltip；
+   - 基于 DRG 原生垂直渐变贴图 `/Game/Art/Textures/T_Gradient_LinearTransparent` 的无扫描线 GPU 双色渐变，支持「静态渐变」与「呼吸流光（0%→100% 全幅度 4s 平滑交替）」；毛玻璃强度与内容不透明度随滑块联动；单人卡片居中、5+ 人多人房每排 4 人分排并支持 `ScrollBox` 滑动查看。
+3. **配装卡片、特长与第三方 Mod 兼容加固**：`LoadoutData`、`BuildCodeLabel`、`LoadoutPlayerHeader`、`LoadoutUpgrade`、`LoadoutUpgradeTier`、`LoadoutWeapon`、`LoadoutPlayers`、`PerkTooltip`、`PerkIcon`、`PerkStrip`
+   - 玩家名 16pt、超频名+加点码 13pt、右下角柔和提示 10pt；支持第 7 赛季专精特长（琥珀金）与跨玩家 `BIP1|` 同步；
+   - `LoadoutData.FindItemUpgradesFor` 反向匹配最新条目（`KismetGuidLibrary::EqualEqual_GuidGuid`），`BuildFromPlayerState` 取消单层 `break`，完整网格与紧凑模式/数字码统一 `Array_Contains` 真值匹配，兼容配装管理/多选加点/武器重做类 Mod。
 
 ## 复现命令
 
@@ -38,9 +41,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\demo\deep rock mod\pak-p
 
 ## 验收状态
 
-1. ~~单人实机回归（太空站/任务启动稳定、无异常文字、卸光特长显示 `"-"` + “未携带特长”）与太空站大厅联机全员实时同步~~ — **已通过（2026-12-12）**；
-2. ~~v1.1.0 任务内联机复测（大厅与任务内已装本 Mod 玩家均互相可见，未装本 Mod 客机按原版限制不可见、混房零断连零异常文字）~~ — **已通过（2026-12-12）**；
-3. 发布 `v1.1.0` 至 GitHub Release 与 mod.io。
+1. ~~单人/大厅/任务内基础回归与 `v1.1.0` 发布~~ — **已通过（2026-12-12）**；
+2. ~~`v2.0.0` 全局快捷键浮窗、中键光标、静态渐变/呼吸流光、10%–95% 清透联动、完整网格/紧凑模式、单人居中与多人房滑动适配、H 菜单自定义配置全量实机验收~~ — **已通过（2026-12-19）**；
+3. 待用户最终检阅 mod.io 文案/预览图与 Git 提交清单后，同步发布 `v2.0.0` 至 GitHub Release 与 mod.io。
 
 ## 约束
 
