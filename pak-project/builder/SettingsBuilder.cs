@@ -71,9 +71,17 @@ public static class SettingsBuilder
         var saveKeyFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_SaveGame
             | EPropertyFlags.CPF_HasGetValueTypeHash;
 
+        var saveIntFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_SaveGame
+            | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var saveArrFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_SaveGame;
+        var arrInnerFloatFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        FArrayProperty MakeSaveFloatArr(string name) => MakeArrayProp(asset, name, MakeGenericProp(asset, "FloatProperty", name, 4, arrInnerFloatFlags), saveArrFlags);
+
         clsExp.LoadedProperties = new FProperty[]
         {
             MakeStructProp(asset, "Hotkey", structKey, 24, saveKeyFlags),
+            MakeStructProp(asset, "CursorKey", structKey, 24, saveKeyFlags),
+            MakeGenericProp(asset, "IntProperty", "VisualStyle", 4, saveIntFlags),
             MakeGenericProp(asset, "FloatProperty", "BgR", 4, saveFloatFlags),
             MakeGenericProp(asset, "FloatProperty", "BgG", 4, saveFloatFlags),
             MakeGenericProp(asset, "FloatProperty", "BgB", 4, saveFloatFlags),
@@ -93,13 +101,33 @@ public static class SettingsBuilder
             MakeBoolProp(asset, "bShowArmor", saveBoolFlags),
             MakeBoolProp(asset, "bShowPickaxe", saveBoolFlags),
             MakeBoolProp(asset, "bShowPerks", saveBoolFlags),
+            MakeBoolProp(asset, "bOverlayMode", saveBoolFlags),
+            MakeBoolProp(asset, "bToggleMode", saveBoolFlags),
+            MakeGenericProp(asset, "IntProperty", "HiddenSysMask0", 4, saveIntFlags),
+            MakeGenericProp(asset, "IntProperty", "HiddenSysMask1", 4, saveIntFlags),
+            MakeGenericProp(asset, "IntProperty", "HiddenSysMask2", 4, saveIntFlags),
+            MakeGenericProp(asset, "IntProperty", "HiddenSysMask3", 4, saveIntFlags),
+            MakeGenericProp(asset, "IntProperty", "HiddenSysMask4", 4, saveIntFlags),
+            MakeSaveFloatArr("CustBgR"),
+            MakeSaveFloatArr("CustBgG"),
+            MakeSaveFloatArr("CustBgB"),
+            MakeSaveFloatArr("CustBg2R"),
+            MakeSaveFloatArr("CustBg2G"),
+            MakeSaveFloatArr("CustBg2B"),
+            MakeSaveFloatArr("CustAccR"),
+            MakeSaveFloatArr("CustAccG"),
+            MakeSaveFloatArr("CustAccB"),
         };
 
         var defKeyStruct = new StructPropertyData(FName.FromString(asset, "Hotkey"), FName.FromString(asset, "Key"));
         defKeyStruct.Value.Add(new NamePropertyData(FName.FromString(asset, "KeyName")) { Value = FName.FromString(asset, "CapsLock") });
+        var defCursorKeyStruct = new StructPropertyData(FName.FromString(asset, "CursorKey"), FName.FromString(asset, "Key"));
+        defCursorKeyStruct.Value.Add(new NamePropertyData(FName.FromString(asset, "KeyName")) { Value = FName.FromString(asset, "MiddleMouseButton") });
 
         cdoExp.Data.Clear();
         cdoExp.Data.Add(defKeyStruct);
+        cdoExp.Data.Add(defCursorKeyStruct);
+        cdoExp.Data.Add(new IntPropertyData(FName.FromString(asset, "VisualStyle")) { Value = 0 });
         cdoExp.Data.Add(new FloatPropertyData(FName.FromString(asset, "BgR")) { Value = DefBgR });
         cdoExp.Data.Add(new FloatPropertyData(FName.FromString(asset, "BgG")) { Value = DefBgG });
         cdoExp.Data.Add(new FloatPropertyData(FName.FromString(asset, "BgB")) { Value = DefBgB });
@@ -119,8 +147,14 @@ public static class SettingsBuilder
         cdoExp.Data.Add(new BoolPropertyData(FName.FromString(asset, "bShowArmor")) { Value = true });
         cdoExp.Data.Add(new BoolPropertyData(FName.FromString(asset, "bShowPickaxe")) { Value = true });
         cdoExp.Data.Add(new BoolPropertyData(FName.FromString(asset, "bShowPerks")) { Value = true });
+        cdoExp.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverlayMode")) { Value = false });
+        cdoExp.Data.Add(new BoolPropertyData(FName.FromString(asset, "bToggleMode")) { Value = false });
+        for (int mi = 0; mi < 5; mi++)
+            cdoExp.Data.Add(new IntPropertyData(FName.FromString(asset, $"HiddenSysMask{mi}")) { Value = 0 });
+        foreach (var arrName in new[] { "CustBgR", "CustBgG", "CustBgB", "CustBg2R", "CustBg2G", "CustBg2B", "CustAccR", "CustAccG", "CustAccB" })
+            cdoExp.Data.Add(new ArrayPropertyData(FName.FromString(asset, arrName)) { ArrayType = FName.FromString(asset, "FloatProperty"), Value = Array.Empty<PropertyData>() });
 
-        foreach (var n in new[] { "FloatProperty", "BoolProperty", "StructProperty", "NameProperty", "Key", "KeyName", "CapsLock" })
+        foreach (var n in new[] { "IntProperty", "FloatProperty", "BoolProperty", "StructProperty", "ArrayProperty", "NameProperty", "Key", "KeyName", "CapsLock", "MiddleMouseButton" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "BI_SettingsSave.uasset");
@@ -1221,11 +1255,12 @@ public static class SettingsBuilder
             () => new ObjectPropertyData(FName.FromString(asset, "RootWidget")) { Value = FPackageIndex.FromExport(30) });
 
         var sizeBox0 = (NormalExport)asset.Exports[30];
-        sizeBox0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "WidthOverride" or "HeightOverride" or "MinDesiredWidth" or "MinDesiredHeight" or "MaxDesiredWidth" or "bOverride_MaxDesiredWidth" or "bOverride_MinDesiredWidth" or "bOverride_HeightOverride" or "RenderTransform");
+        sizeBox0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "WidthOverride" or "HeightOverride" or "MinDesiredWidth" or "MinDesiredHeight" or "MaxDesiredWidth" or "bOverride_MaxDesiredWidth" or "bOverride_MinDesiredWidth" or "bOverride_HeightOverride" or "RenderTransform" or "bIsVariable");
         sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "MinDesiredWidth")) { Value = 240f });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_MinDesiredWidth")) { Value = true });
         sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "HeightOverride")) { Value = 52f });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_HeightOverride")) { Value = true });
+        sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
         SetPropertyValue(cdoExp, "bHasScriptImplementedTick", p => { ((BoolPropertyData)p).Value = false; return true; },
             () => new BoolPropertyData(FName.FromString(asset, "bHasScriptImplementedTick")) { Value = false });
 
@@ -1233,13 +1268,14 @@ public static class SettingsBuilder
         SetPropertyValue(sbSlot0, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(17); return true; },
             () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(17) });
         sbSlot0.Data.RemoveAll(p => p.Name.ToString() == "Padding");
-        sbSlot0.Data.Add(MakeMarginProp(asset, "Padding", 0f, 10f, 0f, 8f));
+        sbSlot0.Data.Add(MakeMarginProp(asset, "Padding", 0f, 0f, 0f, 0f));
 
         var btn0 = (NormalExport)asset.Exports[17];
-        btn0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "BackgroundColor" or "Visibility");
+        btn0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "BackgroundColor" or "Visibility" or "bIsVariable");
         btn0.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(31) });
-        // UI2 signature orange action button
+        // UI2 signature orange action button (overridden to Aurora teal when ActionType == 1)
         btn0.Data.Add(MakeLinearColorProp(asset, "BackgroundColor", 0.78f, 0.34f, 0.06f, 0.96f));
+        btn0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
 
         var btnSlot0 = (NormalExport)asset.Exports[18];
         SetPropertyValue(btnSlot0, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(32); return true; },
@@ -1247,7 +1283,7 @@ public static class SettingsBuilder
         btnSlot0.Data.RemoveAll(p => p.Name.ToString() is "HorizontalAlignment" or "VerticalAlignment" or "Padding");
         btnSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
         btnSlot0.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Center"));
-        btnSlot0.Data.Add(MakeMarginProp(asset, "Padding", 16f, 4f, 16f, 4f));
+        btnSlot0.Data.Add(MakeMarginProp(asset, "Padding", 4f, 0f, 4f, 0f));
 
         var text0 = (NormalExport)asset.Exports[32];
         text0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "ColorAndOpacity" or "Visibility");
@@ -1259,11 +1295,21 @@ public static class SettingsBuilder
         var clsObject = EnsureClass(asset, "/Script/CoreUObject", "Object");
         var clsWidget = EnsureClass(asset, "/Script/UMG", "Widget");
         var clsTextBlock = EnsureClass(asset, "/Script/UMG", "TextBlock");
+        var clsSizeBox = EnsureClass(asset, "/Script/UMG", "SizeBox");
+        var clsButton = EnsureClass(asset, "/Script/UMG", "Button");
         var structVec2 = EnsureScriptStruct(asset, "/Script/CoreUObject", "Vector2D");
+        var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
         var fnSetRenderScale = EnsureFunction(asset, clsWidget, "SetRenderScale");
+        var fnSetWidthOverride = EnsureFunction(asset, clsSizeBox, "SetWidthOverride");
+        var fnSetHeightOverride = EnsureFunction(asset, clsSizeBox, "SetHeightOverride");
+        var fnSetMinDesiredWidth = EnsureFunction(asset, clsSizeBox, "SetMinDesiredWidth");
+        var fnSetBgColor = EnsureFunction(asset, clsButton, "SetBackgroundColor");
         var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
         var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
         var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+        var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+        var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+        var fnEqInt = EnsureFunction(asset, clsMathLib, "EqualEqual_IntInt");
         var clsTextLib = EnsureClass(asset, "/Script/Engine", "KismetTextLibrary");
         var cdoTextLib = EnsureCdo(asset, "/Script/Engine", "KismetTextLibrary");
         var fnConvStrToText = EnsureFunction(asset, clsTextLib, "Conv_StringToText");
@@ -1272,11 +1318,17 @@ public static class SettingsBuilder
         var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
         var widgetEditFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | objFlags | EPropertyFlags.CPF_InstancedReference;
         var editStrFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var editIntFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | objFlags;
 
         var clsProps = clsExp.LoadedProperties.ToList();
         if (!clsProps.Any(p => p.Name.ToString() == "TextBlock_0"))
             clsProps.Add(MakeObjectProp(asset, clsIdx, "TextBlock_0", clsTextBlock, instWidgetFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "SizeBox_0"))
+            clsProps.Add(MakeObjectProp(asset, clsIdx, "SizeBox_0", clsSizeBox, instWidgetFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "Button_0"))
+            clsProps.Add(MakeObjectProp(asset, clsIdx, "Button_0", clsButton, instWidgetFlags));
         clsProps.Add(MakeGenericProp(asset, "StrProperty", "LabelText", 16, editStrFlags));
+        clsProps.Add(MakeGenericProp(asset, "IntProperty", "ActionType", 4, editIntFlags)); // 0=ResetDefaults, 1=ToggleViewMode
         clsProps.Add(MakeObjectProp(asset, clsIdx, "ParentPage", clsObject, widgetEditFlags));
         clsExp.LoadedProperties = clsProps.ToArray();
 
@@ -1303,12 +1355,35 @@ public static class SettingsBuilder
                 StructSize = 8,
                 Value = new KismetExpression[] { FloatConst(0.62f), FloatConst(0.62f) }
             }));
+        // ActionType == 1 -> compact top-right floating pill (120x32px with 0px vertical padding = crisp vertical centering, matching SwatchBtn presets!)
+        asm.Emit(LetBool(Local(asset, uberIdx, "R_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Inst(asset, clsIdx, "ActionType"), IntConst(1))));
+        asm.JumpIfNot("initDone", Local(asset, uberIdx, "R_Cond"));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "SizeBox_0"), fnSetWidthOverride, FloatConst(120f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "SizeBox_0"), fnSetHeightOverride, FloatConst(32f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "SizeBox_0"), fnSetMinDesiredWidth, FloatConst(120f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "TextBlock_0"), fnSetRenderScale,
+            new EX_StructConst
+            {
+                Struct = structVec2,
+                StructSize = 8,
+                Value = new KismetExpression[] { FloatConst(0.50f), FloatConst(0.50f) }
+            }));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Button_0"), fnSetBgColor,
+            LinearColorConst(structLinearColor, 0.08f, 0.44f, 0.56f, 0.90f)));
+        asm.Label("initDone");
         asm.Emit(Ret(new EX_Nothing()));
 
         asm.Label("clickEntry");
         asm.Emit(LetBool(Local(asset, uberIdx, "R_Cond"),
             CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Inst(asset, clsIdx, "ParentPage"))));
         asm.JumpIfNot("clickDone", Local(asset, uberIdx, "R_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "R_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Inst(asset, clsIdx, "ActionType"), IntConst(1))));
+        asm.JumpIfNot("clickReset", Local(asset, uberIdx, "R_Cond"));
+        asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "ParentPage"), "ToggleViewMode"));
+        asm.Jump("clickDone");
+        asm.Label("clickReset");
         asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "ParentPage"), "ResetDefaults"));
         asm.Label("clickDone");
         asm.Emit(Ret(new EX_Nothing()));
@@ -1333,10 +1408,13 @@ public static class SettingsBuilder
 
         if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structVec2.Index))
             uberFunc.SerializationBeforeSerializationDependencies.Add(structVec2);
-        SyncFunctionDeps(uberFunc, clsObject, clsWidget, fnSetRenderScale, structVec2, cdoSysLib, fnIsValid, cdoTextLib, fnConvStrToText);
-        SyncExportDeps(clsExp, clsTextBlock, clsObject);
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structLinearColor.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structLinearColor);
+        SyncFunctionDeps(uberFunc, clsObject, clsWidget, clsSizeBox, clsButton, fnSetRenderScale, fnSetWidthOverride, fnSetHeightOverride, fnSetMinDesiredWidth, fnSetBgColor,
+            structVec2, structLinearColor, cdoSysLib, fnIsValid, cdoMathLib, fnEqInt, cdoTextLib, fnConvStrToText);
+        SyncExportDeps(clsExp, clsTextBlock, clsSizeBox, clsButton, clsObject);
 
-        foreach (var n in new[] { "BoolProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "ByteProperty", "LinearColor", "SlateColor", "Margin", "Vector2D", "EHorizontalAlignment", "EVerticalAlignment", "HAlign_Center", "VAlign_Center" })
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "ByteProperty", "LinearColor", "SlateColor", "Margin", "Vector2D", "EHorizontalAlignment", "EVerticalAlignment", "HAlign_Center", "VAlign_Center" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "SettingsRowButton.uasset");

@@ -86,9 +86,9 @@ public static class ColorPickerBuilder
 
         var sizeBox0 = (NormalExport)asset.Exports[30];
         sizeBox0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "WidthOverride" or "HeightOverride" or "MinDesiredWidth" or "MinDesiredHeight" or "MaxDesiredWidth" or "bOverride_MaxDesiredWidth" or "bOverride_MinDesiredWidth" or "bOverride_WidthOverride" or "bOverride_HeightOverride" or "RenderTransform");
-        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "WidthOverride")) { Value = 36f });
+        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "WidthOverride")) { Value = 28f });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_WidthOverride")) { Value = true });
-        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "HeightOverride")) { Value = 24f });
+        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "HeightOverride")) { Value = 20f });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_HeightOverride")) { Value = true });
         SetPropertyValue(sizeBox0, "bIsVariable", p => { ((BoolPropertyData)p).Value = true; return true; },
             () => new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
@@ -100,31 +100,102 @@ public static class ColorPickerBuilder
         SetPropertyValue(sbSlot0, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(17); return true; },
             () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(17) });
         sbSlot0.Data.RemoveAll(p => p.Name.ToString() == "Padding");
-        sbSlot0.Data.Add(MakeMarginProp(asset, "Padding", 3f, 2f, 3f, 2f));
+        sbSlot0.Data.Add(MakeMarginProp(asset, "Padding", 1f, 1f, 1f, 1f));
 
         var btn0 = (NormalExport)asset.Exports[17];
         btn0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "BackgroundColor" or "Visibility");
         btn0.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(31) });
         btn0.Data.Add(MakeLinearColorProp(asset, "BackgroundColor", 0.25f, 0.65f, 0.85f, 1.0f));
 
+        // Add UOverlay inside Button_0 so dual-tone swatches show a crisp 4px bottom secondary-color bar without any text!
+        var clsOverlay = EnsureClass(asset, "/Script/UMG", "Overlay");
+        var cdoOverlay = EnsureCdo(asset, "/Script/UMG", "Overlay");
+        var clsOverlaySlot = EnsureClass(asset, "/Script/UMG", "OverlaySlot");
+        var cdoOverlaySlot = EnsureCdo(asset, "/Script/UMG", "OverlaySlot");
+        var clsSizeBox = EnsureClass(asset, "/Script/UMG", "SizeBox");
+        var cdoSizeBox = EnsureCdo(asset, "/Script/UMG", "SizeBox");
+        var clsSizeBoxSlot = EnsureClass(asset, "/Script/UMG", "SizeBoxSlot");
+        var cdoSizeBoxSlot = EnsureCdo(asset, "/Script/UMG", "SizeBoxSlot");
+        var clsBorder = EnsureClass(asset, "/Script/UMG", "Border");
+        var cdoBorder = EnsureCdo(asset, "/Script/UMG", "Border");
+        EnsureEnum(asset, "/Script/UMG", "ESlateVisibility");
+
+        int ovIdx = AppendExport(asset, btn0, "Overlay_Sw", FPackageIndex.FromExport(33), clsOverlay, cdoOverlay, new List<PropertyData>());
+        int ovSlotTxtIdx = AppendExport(asset, btn0, "OverlaySlot_Txt", FPackageIndex.FromExport(ovIdx), clsOverlaySlot, cdoOverlaySlot, new List<PropertyData>());
+        int ovSlotSubIdx = AppendExport(asset, btn0, "OverlaySlot_Sub", FPackageIndex.FromExport(ovIdx), clsOverlaySlot, cdoOverlaySlot, new List<PropertyData>());
+        int sbSubIdx = AppendExport(asset, btn0, "SizeBox_Sub", FPackageIndex.FromExport(33), clsSizeBox, cdoSizeBox, new List<PropertyData>());
+        int sbSubSlotIdx = AppendExport(asset, btn0, "SizeBoxSlot_Sub", FPackageIndex.FromExport(sbSubIdx), clsSizeBoxSlot, cdoSizeBoxSlot, new List<PropertyData>());
+        int bdrSubIdx = AppendExport(asset, btn0, "Border_Sub", FPackageIndex.FromExport(33), clsBorder, cdoBorder, new List<PropertyData>());
+
         var btnSlot0 = (NormalExport)asset.Exports[18];
-        SetPropertyValue(btnSlot0, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(32); return true; },
-            () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(32) });
+        SetPropertyValue(btnSlot0, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(ovIdx); return true; },
+            () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(ovIdx) });
         btnSlot0.Data.RemoveAll(p => p.Name.ToString() is "HorizontalAlignment" or "VerticalAlignment" or "Padding");
-        btnSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
-        btnSlot0.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Center"));
-        btnSlot0.Data.Add(MakeMarginProp(asset, "Padding", 4f, 0f, 4f, 0f));
+        btnSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill"));
+        btnSlot0.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Fill"));
+        btnSlot0.Data.Add(MakeMarginProp(asset, "Padding", 0f, 0f, 0f, 0f));
+
+        var ovSw = (NormalExport)asset.Exports[ovIdx];
+        ovSw.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(18) });
+        ovSw.Data.Add(new ArrayPropertyData(FName.FromString(asset, "Slots"))
+        {
+            ArrayType = FName.FromString(asset, "ObjectProperty"),
+            Value = new PropertyData[]
+            {
+                new ObjectPropertyData(FName.FromString(asset, "Slots")) { Value = FPackageIndex.FromExport(ovSlotSubIdx) },
+                new ObjectPropertyData(FName.FromString(asset, "Slots")) { Value = FPackageIndex.FromExport(ovSlotTxtIdx) }
+            }
+        });
+
+        var ovSlotSub = (NormalExport)asset.Exports[ovSlotSubIdx];
+        ovSlotSub.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Parent")) { Value = FPackageIndex.FromExport(ovIdx) });
+        ovSlotSub.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(sbSubIdx) });
+        ovSlotSub.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill"));
+        ovSlotSub.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Bottom"));
+
+        var sbSub = (NormalExport)asset.Exports[sbSubIdx];
+        sbSub.Data.Add(new FloatPropertyData(FName.FromString(asset, "HeightOverride")) { Value = 5f });
+        sbSub.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_HeightOverride")) { Value = true });
+        sbSub.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(ovSlotSubIdx) });
+        sbSub.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
+        sbSub.Data.Add(new EnumPropertyData(FName.FromString(asset, "Visibility"))
+        {
+            EnumType = FName.FromString(asset, "ESlateVisibility"),
+            Value = FName.FromString(asset, "ESlateVisibility::Collapsed")
+        });
+        sbSub.Data.Add(new ArrayPropertyData(FName.FromString(asset, "Slots"))
+        {
+            ArrayType = FName.FromString(asset, "ObjectProperty"),
+            Value = new PropertyData[] { new ObjectPropertyData(FName.FromString(asset, "Slots")) { Value = FPackageIndex.FromExport(sbSubSlotIdx) } }
+        });
+
+        var sbSubSlot = (NormalExport)asset.Exports[sbSubSlotIdx];
+        sbSubSlot.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Parent")) { Value = FPackageIndex.FromExport(sbSubIdx) });
+        sbSubSlot.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(bdrSubIdx) });
+        sbSubSlot.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill"));
+        sbSubSlot.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Fill"));
+
+        var bdrSub = (NormalExport)asset.Exports[bdrSubIdx];
+        bdrSub.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(sbSubSlotIdx) });
+        bdrSub.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
+        bdrSub.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.25f, 0.12f, 0.44f, 1.0f));
+        bdrSub.Data.Add(MakeMarginProp(asset, "Padding", 0f, 0f, 0f, 0f));
+
+        var ovSlotTxt = (NormalExport)asset.Exports[ovSlotTxtIdx];
+        ovSlotTxt.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Parent")) { Value = FPackageIndex.FromExport(ovIdx) });
+        ovSlotTxt.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(32) });
+        ovSlotTxt.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
+        ovSlotTxt.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Center"));
 
         var text0 = (NormalExport)asset.Exports[32];
         text0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "ColorAndOpacity" or "Visibility");
-        text0.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(18) });
+        text0.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(ovSlotTxtIdx) });
         text0.Data.Add(MakeSlateColorProp(asset, "ColorAndOpacity", 0.98f, 0.98f, 1.0f, 1.0f));
         SetPropertyValue(text0, "bIsVariable", p => { ((BoolPropertyData)p).Value = true; return true; },
             () => new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
 
         var clsObject = EnsureClass(asset, "/Script/CoreUObject", "Object");
         var clsWidget = EnsureClass(asset, "/Script/UMG", "Widget");
-        var clsSizeBox = EnsureClass(asset, "/Script/UMG", "SizeBox");
         var clsButton = EnsureClass(asset, "/Script/UMG", "Button");
         var clsTextBlock = EnsureClass(asset, "/Script/UMG", "TextBlock");
         var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
@@ -143,6 +214,8 @@ public static class ColorPickerBuilder
         var fnGreaterF = EnsureFunction(asset, clsMathLib, "Greater_FloatFloat");
         var fnConvStrToText = EnsureFunction(asset, clsTextLib, "Conv_StringToText");
         var fnSetBgColor = EnsureFunction(asset, clsButton, "SetBackgroundColor");
+        var fnSetBorderColor = EnsureFunction(asset, clsBorder, "SetBrushColor");
+        var fnSetVisibility = EnsureFunction(asset, clsWidget, "SetVisibility");
         var fnSetW = EnsureFunction(asset, clsSizeBox, "SetWidthOverride");
         var fnSetH = EnsureFunction(asset, clsSizeBox, "SetHeightOverride");
         var fnSetRenderScale = EnsureFunction(asset, clsWidget, "SetRenderScale");
@@ -150,6 +223,7 @@ public static class ColorPickerBuilder
         var instWidgetFlags = EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ExportObject | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_InstancedReference | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_RepSkip | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_PersistentInstance | EPropertyFlags.CPF_HasGetValueTypeHash;
         var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
         var editNumFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | objFlags;
+        var editBoolFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor;
         var widgetEditFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | objFlags | EPropertyFlags.CPF_InstancedReference;
         var editStrFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
 
@@ -158,8 +232,13 @@ public static class ColorPickerBuilder
             clsProps.Add(MakeObjectProp(asset, clsIdx, "SizeBox_0", clsSizeBox, instWidgetFlags));
         if (!clsProps.Any(p => p.Name.ToString() == "TextBlock_0"))
             clsProps.Add(MakeObjectProp(asset, clsIdx, "TextBlock_0", clsTextBlock, instWidgetFlags));
+        clsProps.Add(MakeObjectProp(asset, clsIdx, "SizeBox_Sub", clsSizeBox, instWidgetFlags));
+        clsProps.Add(MakeObjectProp(asset, clsIdx, "Border_Sub", clsBorder, instWidgetFlags));
         clsProps.Add(MakeGenericProp(asset, "StrProperty", "LabelText", 16, editStrFlags));
+        clsProps.Add(MakeBoolProp(asset, "bDualSwatch", editBoolFlags));
         clsProps.Add(MakeGenericProp(asset, "IntProperty", "TargetGroup", 4, editNumFlags));
+        clsProps.Add(MakeGenericProp(asset, "IntProperty", "ActionType", 4, editNumFlags));
+        clsProps.Add(MakeGenericProp(asset, "IntProperty", "SlotIdx", 4, editNumFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "BtnWidth", 4, editNumFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "BtnHeight", 4, editNumFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "PickR", 4, editNumFlags));
@@ -168,6 +247,9 @@ public static class ColorPickerBuilder
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "Pick2R", 4, editNumFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "Pick2G", 4, editNumFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "Pick2B", 4, editNumFlags));
+        clsProps.Add(MakeGenericProp(asset, "FloatProperty", "PickAccR", 4, editNumFlags));
+        clsProps.Add(MakeGenericProp(asset, "FloatProperty", "PickAccG", 4, editNumFlags));
+        clsProps.Add(MakeGenericProp(asset, "FloatProperty", "PickAccB", 4, editNumFlags));
         clsProps.Add(MakeObjectProp(asset, clsIdx, "ParentPage", clsObject, widgetEditFlags));
         clsExp.LoadedProperties = clsProps.ToArray();
 
@@ -200,6 +282,18 @@ public static class ColorPickerBuilder
             CallOn(asset, ObjConst(cdoMathLib), fnMakeColor,
                 Inst(asset, clsIdx, "PickR"), Inst(asset, clsIdx, "PickG"), Inst(asset, clsIdx, "PickB"), FloatConst(1.0f))));
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Button_0"), fnSetBgColor, Local(asset, uberIdx, "SW_Col")));
+        // Dual-tone bottom bar when bDualSwatch == true
+        asm.JumpIfNot("swSubHide", Inst(asset, clsIdx, "bDualSwatch"));
+        asm.Emit(Let(Local(asset, uberIdx, "SW_Col"),
+            CallOn(asset, ObjConst(cdoMathLib), fnMakeColor,
+                Inst(asset, clsIdx, "Pick2R"), Inst(asset, clsIdx, "Pick2G"), Inst(asset, clsIdx, "Pick2B"), FloatConst(1.0f))));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_Sub"), fnSetBorderColor, Local(asset, uberIdx, "SW_Col")));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "SizeBox_Sub"), fnSetVisibility, ByteConst(3)));
+        asm.Jump("swCheckW");
+        asm.Label("swSubHide");
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "SizeBox_Sub"), fnSetVisibility, ByteConst(1)));
+
+        asm.Label("swCheckW");
         asm.Emit(LetBool(Local(asset, uberIdx, "SW_Cond"),
             CallOn(asset, ObjConst(cdoMathLib), fnGreaterF, Inst(asset, clsIdx, "BtnWidth"), FloatConst(1.0f))));
         asm.JumpIfNot("chkH", Local(asset, uberIdx, "SW_Cond"));
@@ -212,13 +306,17 @@ public static class ColorPickerBuilder
         asm.Label("styleDone");
         asm.Emit(Ret(new EX_Nothing()));
 
-        // OnClicked -> pass picked values to ParentPage & invoke ApplyPickedColor
+        // OnClicked -> pass picked values + ActionType + SlotIdx to ParentPage & invoke ApplyPickedColor
         asm.Label("clickEntry");
         asm.Emit(LetBool(Local(asset, uberIdx, "SW_Cond"),
             CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Inst(asset, clsIdx, "ParentPage"))));
         asm.JumpIfNot("clickDone", Local(asset, uberIdx, "SW_Cond"));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetIntProp,
             Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedGroup"), Inst(asset, clsIdx, "TargetGroup")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetIntProp,
+            Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedAction"), Inst(asset, clsIdx, "ActionType")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetIntProp,
+            Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedSlot"), Inst(asset, clsIdx, "SlotIdx")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetFloatProp,
             Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedR"), Inst(asset, clsIdx, "PickR")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetFloatProp,
@@ -231,6 +329,12 @@ public static class ColorPickerBuilder
             Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "Picked2G"), Inst(asset, clsIdx, "Pick2G")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetFloatProp,
             Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "Picked2B"), Inst(asset, clsIdx, "Pick2B")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetFloatProp,
+            Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedAccR"), Inst(asset, clsIdx, "PickAccR")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetFloatProp,
+            Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedAccG"), Inst(asset, clsIdx, "PickAccG")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetFloatProp,
+            Inst(asset, clsIdx, "ParentPage"), NameConst(asset, "PickedAccB"), Inst(asset, clsIdx, "PickAccB")));
         asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "ParentPage"), "ApplyPickedColor"));
         asm.Label("clickDone");
         asm.Emit(Ret(new EX_Nothing()));
@@ -258,11 +362,11 @@ public static class ColorPickerBuilder
             if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == st.Index))
                 uberFunc.SerializationBeforeSerializationDependencies.Add(st);
         }
-        SyncFunctionDeps(uberFunc, clsObject, clsWidget, clsSizeBox, clsButton, clsTextBlock, cdoSysLib, fnIsValid, fnSetIntProp, fnSetFloatProp,
-            cdoMathLib, fnMakeColor, fnGreaterF, cdoTextLib, fnConvStrToText, fnSetBgColor, fnSetW, fnSetH, fnSetRenderScale, structLinearColor, structVec2);
-        SyncExportDeps(clsExp, clsSizeBox, clsTextBlock, clsObject);
+        SyncFunctionDeps(uberFunc, clsObject, clsWidget, clsSizeBox, clsBorder, clsButton, clsTextBlock, cdoSysLib, fnIsValid, fnSetIntProp, fnSetFloatProp,
+            cdoMathLib, fnMakeColor, fnGreaterF, cdoTextLib, fnConvStrToText, fnSetBgColor, fnSetBorderColor, fnSetVisibility, fnSetW, fnSetH, fnSetRenderScale, structLinearColor, structVec2);
+        SyncExportDeps(clsExp, clsSizeBox, clsBorder, clsTextBlock, clsObject);
 
-        foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "StructProperty", "ByteProperty", "LinearColor", "Vector2D", "SlateColor", "Margin", "EHorizontalAlignment", "EVerticalAlignment", "HAlign_Center", "VAlign_Center" })
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "ArrayProperty", "StructProperty", "EnumProperty", "ByteProperty", "LinearColor", "Vector2D", "SlateColor", "Margin", "ESlateVisibility", "EHorizontalAlignment", "EVerticalAlignment", "HAlign_Center", "HAlign_Fill", "VAlign_Center", "VAlign_Fill", "VAlign_Bottom" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "SettingsSwatchBtn.uasset");
@@ -290,9 +394,10 @@ public static class ColorPickerBuilder
         cdoExp.ObjectName = FName.FromString(asset, "Default__SettingsPresetRow_C");
         FixFuncMap(asset, clsExp, "ExecuteUbergraph_ItemTooltip", "ExecuteUbergraph_SettingsPresetRow");
 
-        var clsHBox = EnsureClass(asset, "/Script/UMG", "HorizontalBox");
-        var cdoHBox = EnsureCdo(asset, "/Script/UMG", "HorizontalBox");
+        var clsWrapBox = EnsureClass(asset, "/Script/UMG", "WrapBox");
+        var cdoWrapBox = EnsureCdo(asset, "/Script/UMG", "WrapBox");
         EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
+        EnsureScriptStruct(asset, "/Script/CoreUObject", "Vector2D");
         EnsureScriptStruct(asset, "/Script/SlateCore", "SlateColor");
         EnsureEnum(asset, "/Script/SlateCore", "EVerticalAlignment");
 
@@ -357,13 +462,16 @@ public static class ColorPickerBuilder
         hSlot1.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Center"));
         hSlot1.Data.Add(MakeMarginProp(asset, "Padding", 10f, 0f, 0f, 0f));
 
-        // Convert Export 13 (ScaleBox_5, Outer=WidgetTree) in-place to HorizontalBox_Presets
+        // Convert Export 13 (ScaleBox_5, Outer=WidgetTree) in-place to WrapBox (auto-wrapping compact swatch grid!)
         var pBox = (NormalExport)asset.Exports[13];
-        pBox.ClassIndex = clsHBox;
-        pBox.TemplateIndex = cdoHBox;
+        pBox.ClassIndex = clsWrapBox;
+        pBox.TemplateIndex = cdoWrapBox;
         pBox.ObjectName = FName.FromString(asset, "HorizontalBox_Presets");
-        SyncCreateDeps(pBox, clsHBox, cdoHBox);
+        SyncCreateDeps(pBox, clsWrapBox, cdoWrapBox);
         pBox.Data.Clear();
+        pBox.Data.Add(new Vector2DPropertyData(FName.FromString(asset, "InnerSlotPadding")) { Value = new FVector2D(3f, 3f) });
+        pBox.Data.Add(new FloatPropertyData(FName.FromString(asset, "WrapSize")) { Value = 680f });
+        pBox.Data.Add(new BoolPropertyData(FName.FromString(asset, "bExplicitWrapSize")) { Value = true });
         pBox.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(10) });
         pBox.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
 
@@ -376,7 +484,7 @@ public static class ColorPickerBuilder
 
         var clsProps = clsExp.LoadedProperties.Where(p => p.Name.ToString() is not ("Item" or "TextBlockDescription")).ToList();
         if (!clsProps.Any(p => p.Name.ToString() == "HorizontalBox_Presets"))
-            clsProps.Add(MakeObjectProp(asset, clsIdx, "HorizontalBox_Presets", clsHBox, instWidgetFlags));
+            clsProps.Add(MakeObjectProp(asset, clsIdx, "HorizontalBox_Presets", clsWrapBox, instWidgetFlags));
         clsProps.Add(MakeGenericProp(asset, "StrProperty", "LabelText", 16, editStrFlags));
         clsExp.LoadedProperties = clsProps.ToArray();
 
@@ -398,9 +506,9 @@ public static class ColorPickerBuilder
 
         uberFunc.ScriptBytecode = asm.Build();
         SyncFunctionDeps(uberFunc, cdoTextLib, fnConvStrToText);
-        SyncExportDeps(clsExp, clsHBox);
+        SyncExportDeps(clsExp, clsWrapBox);
 
-        foreach (var n in new[] { "BoolProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "LinearColor", "SlateColor", "Margin", "ByteProperty", "EVerticalAlignment", "VAlign_Center" })
+        foreach (var n in new[] { "BoolProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "StructProperty", "Vector2D", "LinearColor", "SlateColor", "Margin", "ByteProperty", "EVerticalAlignment", "VAlign_Center" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "SettingsPresetRow.uasset");

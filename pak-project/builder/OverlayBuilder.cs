@@ -102,7 +102,11 @@ public static class OverlayBuilder
         var clsUserWidget = EnsureClass(asset, "/Script/UMG", "UserWidget");
         var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
         EnsureScriptStruct(asset, "/Script/SlateCore", "SlateColor");
-        EnsureEnum(asset, "/Script/UMG", "ESlateVisibility");
+        var structChildSize = EnsureScriptStruct(asset, "/Script/UMG", "SlateChildSize");
+        var enumSizeRule = EnsureEnum(asset, "/Script/UMG", "ESlateSizeRule");
+        var enumVisibility = EnsureEnum(asset, "/Script/UMG", "ESlateVisibility");
+        var enumClipping = EnsureEnum(asset, "/Script/SlateCore", "EWidgetClipping");
+        var enumConsumeWheel = EnsureEnum(asset, "/Script/SlateCore", "EConsumeMouseWheel");
         EnsureEnum(asset, "/Script/SlateCore", "EHorizontalAlignment");
         EnsureEnum(asset, "/Script/SlateCore", "EVerticalAlignment");
 
@@ -156,13 +160,19 @@ public static class OverlayBuilder
         rootSlot.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
         rootSlot.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Center"));
 
-        // SizeBox_0 (idx 15): max height 840 so 9-16+ player lobbies scroll cleanly + bIsVariable for OverlayScale
+        // SizeBox_0 (idx 15): max height 800 + ClipToBounds so 5-16+ player lobbies scroll cleanly without overflowing HUD
         var sizeBox0 = (NormalExport)asset.Exports[15];
-        sizeBox0.Data.RemoveAll(p => p.Name.ToString() is "WidthOverride" or "bOverride_WidthOverride" or "HeightOverride" or "bOverride_HeightOverride" or "MinDesiredWidth" or "MinDesiredHeight" or "MaxDesiredWidth" or "bOverride_MaxDesiredWidth" or "MaxDesiredHeight" or "bOverride_MaxDesiredHeight" or "Slot" or "bIsVariable");
-        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "MaxDesiredHeight")) { Value = 840f });
+        SyncExportDeps(sizeBox0, enumClipping);
+        sizeBox0.Data.RemoveAll(p => p.Name.ToString() is "WidthOverride" or "bOverride_WidthOverride" or "HeightOverride" or "bOverride_HeightOverride" or "MinDesiredWidth" or "MinDesiredHeight" or "MaxDesiredWidth" or "bOverride_MaxDesiredWidth" or "MaxDesiredHeight" or "bOverride_MaxDesiredHeight" or "Slot" or "bIsVariable" or "Clipping");
+        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "MaxDesiredHeight")) { Value = 800f });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_MaxDesiredHeight")) { Value = true });
         sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "MaxDesiredWidth")) { Value = 1760f });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_MaxDesiredWidth")) { Value = true });
+        sizeBox0.Data.Add(new EnumPropertyData(FName.FromString(asset, "Clipping"))
+        {
+            EnumType = FName.FromString(asset, "EWidgetClipping"),
+            Value = FName.FromString(asset, "EWidgetClipping::ClipToBounds")
+        });
         sizeBox0.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(7) });
         sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
 
@@ -355,10 +365,16 @@ public static class OverlayBuilder
                 }
             });
 
-        // Export 24 (VerticalBoxSlot_1) -> center ScrollBox_Content so solo player card is strictly centered!
+        // Export 24 (VerticalBoxSlot_1): Fill height + HAlign_Fill so ScrollBox_Content obeys SizeBox_0 MaxDesiredHeight
+        // and activates vertical scrollbar for 5+ player lobbies (LoadoutPlayers inside stays HAlign_Center for solo centering)
         var vSlotScroll = (NormalExport)asset.Exports[24];
-        vSlotScroll.Data.RemoveAll(p => p.Name.ToString() is "HorizontalAlignment" or "Padding");
-        vSlotScroll.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
+        SyncExportDeps(vSlotScroll, structChildSize, enumSizeRule);
+        vSlotScroll.Data.RemoveAll(p => p.Name.ToString() is "HorizontalAlignment" or "Padding" or "Size");
+        var fillSize = new StructPropertyData(FName.FromString(asset, "Size"), FName.FromString(asset, "SlateChildSize"));
+        fillSize.Value.Add(new FloatPropertyData(FName.FromString(asset, "Value")) { Value = 1.0f });
+        fillSize.Value.Add(MakeByteEnumProp(asset, "SizeRule", "ESlateSizeRule", "ESlateSizeRule::Fill"));
+        vSlotScroll.Data.Add(fillSize);
+        vSlotScroll.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill"));
 
         // Convert Export 20 (TextBlockDescription, Slot=VerticalBoxSlot_1 idx 24) in-place to ScrollBox_Content
         var scrollBox = (NormalExport)asset.Exports[20];
@@ -366,7 +382,19 @@ public static class OverlayBuilder
         scrollBox.TemplateIndex = cdoScrollBox;
         scrollBox.ObjectName = FName.FromString(asset, "ScrollBox_Content");
         SyncCreateDeps(scrollBox, clsScrollBox, cdoScrollBox);
+        SyncExportDeps(scrollBox, enumVisibility, enumConsumeWheel);
         scrollBox.Data.Clear();
+        scrollBox.Data.Add(new EnumPropertyData(FName.FromString(asset, "ScrollBarVisibility"))
+        {
+            EnumType = FName.FromString(asset, "ESlateVisibility"),
+            Value = FName.FromString(asset, "ESlateVisibility::Visible")
+        });
+        scrollBox.Data.Add(new BoolPropertyData(FName.FromString(asset, "AlwaysShowScrollbar")) { Value = false });
+        scrollBox.Data.Add(new EnumPropertyData(FName.FromString(asset, "ConsumeMouseWheel"))
+        {
+            EnumType = FName.FromString(asset, "EConsumeMouseWheel"),
+            Value = FName.FromString(asset, "EConsumeMouseWheel::Always")
+        });
         scrollBox.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(24) });
         scrollBox.Data.Add(new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
 
@@ -441,6 +469,7 @@ public static class OverlayBuilder
         var fnArrClear = EnsureFunction(asset, clsArrLib, "Array_Clear");
         var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
         var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+        var fnEqInt = EnsureFunction(asset, clsMathLib, "EqualEqual_IntInt");
         var fnMulF = EnsureFunction(asset, clsMathLib, "Multiply_FloatFloat");
         var fnAddF = EnsureFunction(asset, clsMathLib, "Add_FloatFloat");
         var fnSubF = EnsureFunction(asset, clsMathLib, "Subtract_FloatFloat");
@@ -450,6 +479,7 @@ public static class OverlayBuilder
         var fnLessEqF = EnsureFunction(asset, clsMathLib, "LessEqual_FloatFloat");
         var fnMakeColor = EnsureFunction(asset, clsMathLib, "MakeColor");
         var fnImgSetColor = EnsureFunction(asset, clsImage, "SetColorAndOpacity");
+        var fnImgSetTex = EnsureFunction(asset, clsImage, "SetBrushFromTexture");
         var fnSetRenderScale = EnsureFunction(asset, clsWidget, "SetRenderScale");
         var fnSetRenderOpacity = EnsureFunction(asset, clsWidget, "SetRenderOpacity");
         var fnSetBlurStrength = EnsureFunction(asset, clsBgBlur, "SetBlurStrength");
@@ -495,6 +525,7 @@ public static class OverlayBuilder
         clsProps.Add(MakeBoolProp(asset, "bOverlayActive"));
         clsProps.Add(MakeBoolProp(asset, "bAuroraRev"));
         clsProps.Add(MakeBoolProp(asset, "bCurBreathing"));
+        clsProps.Add(MakeGenericProp(asset, "IntProperty", "CurStyle", 4, intFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "AuroraPhase", 4, intFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "CurBgR", 4, intFlags));
         clsProps.Add(MakeGenericProp(asset, "FloatProperty", "CurBgG", 4, intFlags));
@@ -525,6 +556,7 @@ public static class OverlayBuilder
             MakeArrayProp(asset, "O_AllBuilds", MakeStructProp(asset, "O_AllBuilds", structBiBuild, 48)),
             MakeArrayProp(asset, "O_ChunkBuilds", MakeStructProp(asset, "O_ChunkBuilds", structBiBuild, 48)),
             MakeStructProp(asset, "O_Key", structKey, 24),
+            MakeStructProp(asset, "O_CursorKey", structKey, 24),
             MakeStructProp(asset, "O_Col", structLinearColor, 16),
             MakeGenericProp(asset, "FloatProperty", "O_T1", 4, intFlags),
             MakeGenericProp(asset, "FloatProperty", "O_T2", 4, intFlags),
@@ -539,8 +571,10 @@ public static class OverlayBuilder
             MakeGenericProp(asset, "IntProperty", "O_Dummy", 4, intFlags),
             MakeBoolProp(asset, "O_Cond"),
             MakeBoolProp(asset, "O_IsZh"),
+            MakeBoolProp(asset, "O_Toggle"),
             MakeGenericProp(asset, "StrProperty", "O_Lang", 16, strFlags),
             MakeGenericProp(asset, "StrProperty", "O_KeyDisp", 16, strFlags),
+            MakeGenericProp(asset, "StrProperty", "O_CurKeyDisp", 16, strFlags),
             MakeGenericProp(asset, "StrProperty", "O_HintStr", 16, strFlags),
             MakeGenericProp(asset, "TextProperty", "O_KeyText", 24, EPropertyFlags.CPF_None),
             MakeGenericProp(asset, "TextProperty", "O_HintText", 24, EPropertyFlags.CPF_None),
@@ -555,6 +589,7 @@ public static class OverlayBuilder
         asm.Emit(LetBool(Inst(asset, clsIdx, "bOverlayActive"), new EX_False()));
         asm.Emit(LetBool(Inst(asset, clsIdx, "bAuroraRev"), new EX_False()));
         asm.Emit(LetBool(Inst(asset, clsIdx, "bCurBreathing"), new EX_False()));
+        asm.Emit(Let(Inst(asset, clsIdx, "CurStyle"), new EX_IntZero()));
         asm.Emit(Let(Inst(asset, clsIdx, "AuroraPhase"), FloatConst(0.0f)));
         asm.Emit(Let(Inst(asset, clsIdx, "CurBgR"), FloatConst(SettingsBuilder.DefBgR)));
         asm.Emit(Let(Inst(asset, clsIdx, "CurBgG"), FloatConst(SettingsBuilder.DefBgG)));
@@ -627,8 +662,24 @@ public static class OverlayBuilder
         asm.JumpIfNot("ovAlphaOk", Local(asset, uberIdx, "O_Cond"));
         asm.Emit(Let(Inst(asset, clsIdx, "CurAlpha"), FloatConst(SettingsBuilder.DefBgAlpha)));
         asm.Label("ovAlphaOk");
+        // Resolve VisualStyle (0=StaticAurora, 1=BreathingAurora, 2=SolidGlass; clamp any removed >=3 back to 0)
+        asm.Emit(Let(Inst(asset, clsIdx, "CurStyle"),
+            Ctx(asset, Local(asset, uberIdx, "O_Settings"), Inst(asset, clsSettingsSave, "VisualStyle"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Inst(asset, clsIdx, "CurStyle"), IntConst(3))));
+        asm.JumpIfNot("ovStyleClamp", Local(asset, uberIdx, "O_Cond"));
+        asm.Jump("ovStyleMig");
+        asm.Label("ovStyleClamp");
+        asm.Emit(Let(Inst(asset, clsIdx, "CurStyle"), new EX_IntZero()));
+        asm.Label("ovStyleMig");
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Inst(asset, clsIdx, "CurStyle"), new EX_IntZero())));
+        asm.JumpIfNot("ovStyleSet", Local(asset, uberIdx, "O_Cond"));
+        asm.JumpIfNot("ovStyleSet", Ctx(asset, Local(asset, uberIdx, "O_Settings"), Inst(asset, clsSettingsSave, "bAuroraBreathing")));
+        asm.Emit(Let(Inst(asset, clsIdx, "CurStyle"), new EX_IntOne()));
+        asm.Label("ovStyleSet");
         asm.Emit(LetBool(Inst(asset, clsIdx, "bCurBreathing"),
-            Ctx(asset, Local(asset, uberIdx, "O_Settings"), Inst(asset, clsSettingsSave, "bAuroraBreathing"))));
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Inst(asset, clsIdx, "CurStyle"), new EX_IntOne())));
 
         // Dynamic BlurStrength: 0.0 at <=15% opacity (crystal-clear see-through) -> 10.0 at 95%
         asm.Emit(Let(Local(asset, uberIdx, "O_T1"),
@@ -771,24 +822,41 @@ public static class OverlayBuilder
         // UpdateHintText custom event (shared tail of RefreshOverlay)
         asm.Label("ovUpdateHint");
         asm.Emit(Let(Local(asset, uberIdx, "O_Key"), KeyConst(asset, structKey, "CapsLock")));
+        asm.Emit(Let(Local(asset, uberIdx, "O_CursorKey"), KeyConst(asset, structKey, "MiddleMouseButton")));
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Toggle"), new EX_False()));
         SettingsBuilder.EmitEnsureSettings(asset, asm, uberIdx, cdoStateMgr, fnGetState, fnRegState,
             cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, clsSettingsSave,
             "O_BaseObj", "O_Settings", "O_Cond", "ovHintSet");
         asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
             CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "O_Settings"))));
         asm.JumpIfNot("ovKeyNameMap", Local(asset, uberIdx, "O_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Toggle"),
+            Ctx(asset, Local(asset, uberIdx, "O_Settings"), Inst(asset, clsSettingsSave, "bToggleMode"))));
         asm.Emit(Let(Local(asset, uberIdx, "O_Key"), Ctx(asset, Local(asset, uberIdx, "O_Settings"), Inst(asset, clsSettingsSave, "Hotkey"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
             CallOn(asset, ObjConst(cdoInputLib), fnKeyIsValid, Local(asset, uberIdx, "O_Key"))));
         asm.JumpIfNot("ovKeyFallback", Local(asset, uberIdx, "O_Cond"));
-        asm.Jump("ovKeyNameMap");
+        asm.Jump("ovReadCurKey");
         asm.Label("ovKeyFallback");
         asm.Emit(Let(Local(asset, uberIdx, "O_Key"), KeyConst(asset, structKey, "CapsLock")));
+
+        asm.Label("ovReadCurKey");
+        asm.Emit(Let(Local(asset, uberIdx, "O_CursorKey"), Ctx(asset, Local(asset, uberIdx, "O_Settings"), Inst(asset, clsSettingsSave, "CursorKey"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
+            CallOn(asset, ObjConst(cdoInputLib), fnKeyIsValid, Local(asset, uberIdx, "O_CursorKey"))));
+        asm.JumpIfNot("ovCurKeyFallback", Local(asset, uberIdx, "O_Cond"));
+        asm.Jump("ovKeyNameMap");
+        asm.Label("ovCurKeyFallback");
+        asm.Emit(Let(Local(asset, uberIdx, "O_CursorKey"), KeyConst(asset, structKey, "MiddleMouseButton")));
 
         asm.Label("ovKeyNameMap");
         asm.Emit(Let(Local(asset, uberIdx, "O_KeyText"),
             CallOn(asset, ObjConst(cdoInputLib), fnKeyDispName, Local(asset, uberIdx, "O_Key"))));
         asm.Emit(Let(Local(asset, uberIdx, "O_KeyDisp"),
+            CallOn(asset, ObjConst(cdoTextLib), fnConvTextToStr, Local(asset, uberIdx, "O_KeyText"))));
+        asm.Emit(Let(Local(asset, uberIdx, "O_KeyText"),
+            CallOn(asset, ObjConst(cdoInputLib), fnKeyDispName, Local(asset, uberIdx, "O_CursorKey"))));
+        asm.Emit(Let(Local(asset, uberIdx, "O_CurKeyDisp"),
             CallOn(asset, ObjConst(cdoTextLib), fnConvTextToStr, Local(asset, uberIdx, "O_KeyText"))));
 
         asm.Emit(Let(Local(asset, uberIdx, "O_Lang"), CallOn(asset, ObjConst(cdoIntlLib), fnGetCurrLang)));
@@ -796,10 +864,24 @@ public static class OverlayBuilder
             CallOn(asset, ObjConst(cdoStrLib), fnStartsWith, Local(asset, uberIdx, "O_Lang"), StrConst("zh"), ByteConst(1))));
         asm.JumpIfNot("ovHintEn", Local(asset, uberIdx, "O_IsZh"));
 
-        // ZH hint
-        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"), UniStrConst("[MOUSE3] 启用光标  |  松开 ")));
-        asm.JumpIfNot("ovHintZhTail", Inst(asset, clsIdx, "bCursorActive"));
-        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"), UniStrConst("[MOUSE3] 收回光标  |  松开 ")));
+        // ZH hint (dynamic CursorKey + Hold vs Toggle)
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, StrConst("["), Local(asset, uberIdx, "O_CurKeyDisp"))));
+        asm.JumpIfNot("ovHintZhShow", Inst(asset, clsIdx, "bCursorActive"));
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), UniStrConst("] 收回光标  |  "))));
+        asm.Jump("ovHintZhAct");
+        asm.Label("ovHintZhShow");
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), UniStrConst("] 启用光标  |  "))));
+        asm.Label("ovHintZhAct");
+        asm.JumpIfNot("ovHintZhHold", Local(asset, uberIdx, "O_Toggle"));
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), UniStrConst("再按 "))));
+        asm.Jump("ovHintZhTail");
+        asm.Label("ovHintZhHold");
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), UniStrConst("松开 "))));
         asm.Label("ovHintZhTail");
         asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
             CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), Local(asset, uberIdx, "O_KeyDisp"))));
@@ -807,11 +889,25 @@ public static class OverlayBuilder
             CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), UniStrConst(" 关闭"))));
         asm.Jump("ovApplyHint");
 
-        // EN hint
+        // EN hint (dynamic CursorKey + Hold vs Toggle)
         asm.Label("ovHintEn");
-        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"), StrConst("[MOUSE3] Enable Cursor  |  Release ")));
-        asm.JumpIfNot("ovHintEnTail", Inst(asset, clsIdx, "bCursorActive"));
-        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"), StrConst("[MOUSE3] Hide Cursor  |  Release ")));
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, StrConst("["), Local(asset, uberIdx, "O_CurKeyDisp"))));
+        asm.JumpIfNot("ovHintEnShow", Inst(asset, clsIdx, "bCursorActive"));
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), StrConst("] Hide Cursor  |  "))));
+        asm.Jump("ovHintEnAct");
+        asm.Label("ovHintEnShow");
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), StrConst("] Enable Cursor  |  "))));
+        asm.Label("ovHintEnAct");
+        asm.JumpIfNot("ovHintEnHold", Local(asset, uberIdx, "O_Toggle"));
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), StrConst("Press "))));
+        asm.Jump("ovHintEnTail");
+        asm.Label("ovHintEnHold");
+        asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), StrConst("Release "))));
         asm.Label("ovHintEnTail");
         asm.Emit(Let(Local(asset, uberIdx, "O_HintStr"),
             CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "O_HintStr"), Local(asset, uberIdx, "O_KeyDisp"))));
@@ -856,8 +952,43 @@ public static class OverlayBuilder
         asm.Emit(Let(Inst(asset, clsIdx, "AuroraPhase"), FloatConst(1.0f)));
         asm.Emit(LetBool(Inst(asset, clsIdx, "bAuroraRev"), new EX_True()));
 
-        // Static Gradient vs Breathing Aurora blend calculation
+        // Visual Style paint dispatch (2=Solid Glass, 3=DRG Terminal, 4=DRG Tactical, 0/1=Aurora)
         asm.Label("auroraApply");
+        // Style 2: Solid Glass (single-tone base, gradient hidden, subtle matching rim)
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Inst(asset, clsIdx, "CurStyle"), IntConst(2))));
+        asm.JumpIfNot("visPaintAurora", Local(asset, uberIdx, "O_Cond"));
+        asm.Emit(Let(Local(asset, uberIdx, "O_Col"),
+            CallOn(asset, ObjConst(cdoMathLib), fnMakeColor,
+                Inst(asset, clsIdx, "CurBgR"), Inst(asset, clsIdx, "CurBgG"), Inst(asset, clsIdx, "CurBgB"), Inst(asset, clsIdx, "CurAlpha"))));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_Base"), fnSetBrushColor, Local(asset, uberIdx, "O_Col")));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Image_Grad"), fnImgSetColor,
+            LinearColorConst(structLinearColor, 0.0f, 0.0f, 0.0f, 0.0f)));
+        asm.Emit(Let(Local(asset, uberIdx, "O_T1"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddF, FloatConst(0.20f),
+                CallOn(asset, ObjConst(cdoMathLib), fnMulF, FloatConst(0.80f), Inst(asset, clsIdx, "CurBgR")))));
+        asm.Emit(Let(Local(asset, uberIdx, "O_T2"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddF, FloatConst(0.20f),
+                CallOn(asset, ObjConst(cdoMathLib), fnMulF, FloatConst(0.80f), Inst(asset, clsIdx, "CurBgG")))));
+        asm.Emit(Let(Local(asset, uberIdx, "O_T3"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddF, FloatConst(0.20f),
+                CallOn(asset, ObjConst(cdoMathLib), fnMulF, FloatConst(0.80f), Inst(asset, clsIdx, "CurBgB")))));
+        asm.Emit(Let(Local(asset, uberIdx, "O_Shift"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddF, FloatConst(0.25f),
+                CallOn(asset, ObjConst(cdoMathLib), fnMulF, Inst(asset, clsIdx, "CurAlpha"), FloatConst(0.65f)))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterF, Local(asset, uberIdx, "O_Shift"), FloatConst(0.85f))));
+        asm.JumpIfNot("visSolidRim", Local(asset, uberIdx, "O_Cond"));
+        asm.Emit(Let(Local(asset, uberIdx, "O_Shift"), FloatConst(0.85f)));
+        asm.Label("visSolidRim");
+        asm.Emit(Let(Local(asset, uberIdx, "O_Col"),
+            CallOn(asset, ObjConst(cdoMathLib), fnMakeColor,
+                Local(asset, uberIdx, "O_T1"), Local(asset, uberIdx, "O_T2"), Local(asset, uberIdx, "O_T3"), Local(asset, uberIdx, "O_Shift"))));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_Rim"), fnSetBrushColor, Local(asset, uberIdx, "O_Col")));
+        asm.Jump("auroraDone");
+
+        // Style 0/1: Static Gradient vs Breathing Aurora blend calculation
+        asm.Label("visPaintAurora");
         asm.JumpIfNot("auroraStaticVals", Inst(asset, clsIdx, "bCurBreathing"));
         asm.Emit(Let(Local(asset, uberIdx, "O_T1"),
             CallOn(asset, ObjConst(cdoMathLib), fnMulF, Inst(asset, clsIdx, "AuroraPhase"), Inst(asset, clsIdx, "AuroraPhase"))));
@@ -974,16 +1105,16 @@ public static class OverlayBuilder
             clsLoadoutData, fnLdInit, fnBuildFromPS, clsLoadoutPlayers, structBiBuild, clsObject,
             clsFsdGameState, clsFsdPlayerState, clsPlayerChar, cdoGameFuncLib, fnGetFsdGameState, fnGetPS,
             cdoGameplayStatics, fnSpawnObj, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, fnSetTimer, fnSetBoolProp, fnSetArrProp,
-            cdoArrLib, fnArrLen, fnArrGet, fnArrAdd, fnArrClear, cdoMathLib, fnAddInt, fnLessInt,
+            cdoArrLib, fnArrLen, fnArrGet, fnArrAdd, fnArrClear, cdoMathLib, fnAddInt, fnLessInt, fnEqInt,
             fnMulF, fnAddF, fnSubF, fnLessF, fnGreaterF, fnGreaterEqF, fnLessEqF, fnMakeColor,
             cdoStrLib, fnStartsWith, fnConcatStr, cdoTextLib, fnConvStrToText, fnConvTextToStr, cdoIntlLib, fnGetCurrLang,
             cdoInputLib, fnKeyIsValid, fnKeyDispName, clsTextBlock, fnSetTextColor,
-            clsImage, fnImgSetColor, clsWidget, fnSetRenderScale, fnSetRenderOpacity, clsBgBlur, fnSetBlurStrength, clsSizeBox,
+            clsImage, fnImgSetColor, texGrad, clsWidget, fnSetRenderScale, fnSetRenderOpacity, clsBgBlur, fnSetBlurStrength, clsSizeBox,
             cdoWidgetBpLib, fnCreateWidget, fnAddChild, fnSetBrushColor, fnSetVisibility,
             structLinearColor, structKey, structSlateColor, structTimerHandle, structVec2);
         SyncExportDeps(clsExp, clsSizeBox, clsBgBlur, clsBorder, clsImage, clsScrollBox, clsLoadoutData);
 
-        foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "ArrayProperty", "StructProperty", "EnumProperty", "ByteProperty", "LinearColor", "SlateColor", "SlateBrush", "ResourceObject", "Vector2D", "Key", "TimerHandle", "Margin", "EHorizontalAlignment", "EVerticalAlignment", "HAlign_Center", "HAlign_Right", "HAlign_Fill", "VAlign_Center", "VAlign_Fill" })
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "ArrayProperty", "StructProperty", "EnumProperty", "ByteProperty", "LinearColor", "SlateColor", "SlateBrush", "ResourceObject", "SlateChildSize", "ESlateSizeRule", "ESlateSizeRule::Fill", "ESlateVisibility", "ESlateVisibility::Visible", "EWidgetClipping", "EWidgetClipping::ClipToBounds", "EConsumeMouseWheel", "EConsumeMouseWheel::Always", "Vector2D", "Key", "TimerHandle", "Margin", "EHorizontalAlignment", "EVerticalAlignment", "HAlign_Center", "HAlign_Right", "HAlign_Fill", "VAlign_Center", "VAlign_Fill" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "OverlayWidget.uasset");
@@ -1069,6 +1200,7 @@ public static class OverlayBuilder
         var fnSetFocusViewport = EnsureFunction(asset, clsWidgetBpLib, "SetFocusToGameViewport");
         var fnCreateWidget = EnsureFunction(asset, clsWidgetBpLib, "Create");
         var fnAddToViewport = EnsureFunction(asset, clsUserWidget, "AddToViewport");
+        var fnIsInViewport = EnsureFunction(asset, clsUserWidget, "IsInViewport");
         var fnSetGenStatus = EnsureFunction(asset, clsFsdPC, "Server_SetGenerationStatus");
         var fnGetSelectedCharId = EnsureFunction(asset, clsFsdPS, "GetSelectedCharacterID");
         var fnGetCharEquippedPerks = EnsureFunction(asset, clsPerkFuncLib, "GetCharacterEquippedPerks");
@@ -1095,11 +1227,13 @@ public static class OverlayBuilder
         clsProps.Add(MakeBoolProp(asset, "bOverlayOpen"));
         clsProps.Add(MakeBoolProp(asset, "bCursorActive"));
         clsProps.Add(MakeBoolProp(asset, "bPrevMidDown"));
+        clsProps.Add(MakeBoolProp(asset, "bPrevHotkeyDown"));
         clsExp.LoadedProperties = clsProps.ToArray();
 
         AddLocalProps(uberFunc,
             MakeStructProp(asset, "L_TimerHandle", structTimerHandle, 8),
             MakeStructProp(asset, "L_Hotkey", structKey, 24),
+            MakeStructProp(asset, "L_CursorKey", structKey, 24),
             MakeObjectProp(asset, uberIdx, "L_BaseObj", clsObject, objLocalFlags),
             MakeObjectProp(asset, uberIdx, "L_Settings", clsSettingsSave, objLocalFlags),
             MakeObjectProp(asset, uberIdx, "L_LocalPC", clsPlayerController, objLocalFlags),
@@ -1122,6 +1256,8 @@ public static class OverlayBuilder
             MakeBoolProp(asset, "L_IsProf"),
             MakeBoolProp(asset, "L_KeyDown"),
             MakeBoolProp(asset, "L_MidDown"),
+            MakeBoolProp(asset, "L_OverlayMode"),
+            MakeBoolProp(asset, "L_ToggleMode"),
             MakeGenericProp(asset, "StrProperty", "L_ObjName", 16, strLocalFlags),
             MakeGenericProp(asset, "StrProperty", "L_Payload", 16, strLocalFlags),
             MakeGenericProp(asset, "StrProperty", "L_CurState", 16, strLocalFlags));
@@ -1276,7 +1412,7 @@ public static class OverlayBuilder
         asm.Label("syncDone");
         asm.Emit(new EX_Jump { CodeOffset = retOff });
 
-        // 3) PollOverlayInput (0.03s timer)
+        // 3) PollOverlayInput (0.015s timer)
         asm.Label("pollEntry");
         asm.Emit(LetObj(Local(asset, uberIdx, "L_LocalPC"),
             CallOn(asset, ObjConst(cdoGameplayStatics), fnGetPlayerController, new EX_Self(), new EX_IntZero())));
@@ -1284,19 +1420,66 @@ public static class OverlayBuilder
             CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_LocalPC"))));
         asm.JumpIfNot("pollDone", Local(asset, uberIdx, "L_Cond"));
 
+        // Read bOverlayMode, bToggleMode, Hotkey & CursorKey from cached settings
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_OverlayMode"), new EX_False()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_ToggleMode"), new EX_False()));
+        asm.Emit(Let(Local(asset, uberIdx, "L_Hotkey"), KeyConst(asset, structKey, "CapsLock")));
+        asm.Emit(Let(Local(asset, uberIdx, "L_CursorKey"), KeyConst(asset, structKey, "MiddleMouseButton")));
+        SettingsBuilder.EmitEnsureSettings(asset, asm, uberIdx, cdoStateMgr, fnGetState, fnRegState,
+            cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, clsSettingsSave,
+            "L_BaseObj", "L_Settings", "L_Cond", "biPollSet");
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_Settings"))));
+        asm.JumpIfNot("pollChkMode", Local(asset, uberIdx, "L_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_OverlayMode"),
+            Ctx(asset, Local(asset, uberIdx, "L_Settings"), Inst(asset, clsSettingsSave, "bOverlayMode"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_ToggleMode"),
+            Ctx(asset, Local(asset, uberIdx, "L_Settings"), Inst(asset, clsSettingsSave, "bToggleMode"))));
+        asm.Emit(Let(Local(asset, uberIdx, "L_Hotkey"),
+            Ctx(asset, Local(asset, uberIdx, "L_Settings"), Inst(asset, clsSettingsSave, "Hotkey"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+            CallOn(asset, ObjConst(cdoInputLib), fnKeyIsValid, Local(asset, uberIdx, "L_Hotkey"))));
+        asm.JumpIfNot("pollKeyFallback", Local(asset, uberIdx, "L_Cond"));
+        asm.Jump("pollReadCurKey");
+        asm.Label("pollKeyFallback");
+        asm.Emit(Let(Local(asset, uberIdx, "L_Hotkey"), KeyConst(asset, structKey, "CapsLock")));
+
+        asm.Label("pollReadCurKey");
+        asm.Emit(Let(Local(asset, uberIdx, "L_CursorKey"),
+            Ctx(asset, Local(asset, uberIdx, "L_Settings"), Inst(asset, clsSettingsSave, "CursorKey"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
+            CallOn(asset, ObjConst(cdoInputLib), fnKeyIsValid, Local(asset, uberIdx, "L_CursorKey"))));
+        asm.JumpIfNot("pollCurKeyFallback", Local(asset, uberIdx, "L_Cond"));
+        asm.Jump("pollChkMode");
+        asm.Label("pollCurKeyFallback");
+        asm.Emit(Let(Local(asset, uberIdx, "L_CursorKey"), KeyConst(asset, structKey, "MiddleMouseButton")));
+
+        // Master guard: when in default Mod Hub View Mode (bOverlayMode == false), NEVER listen to hotkeys!
+        asm.Label("pollChkMode");
+        asm.JumpIfNot("pollModeOff", Local(asset, uberIdx, "L_OverlayMode"));
+        asm.Jump("pollChkWin");
+        asm.Label("pollModeOff");
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevHotkeyDown"), new EX_False()));
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevMidDown"), new EX_False()));
+        asm.JumpIfNot("pollDone", Inst(asset, clsIdx, "bOverlayOpen"));
+        asm.Jump("forceCleanup");
+
         // Check WindowManager.AnyWindowsOpen() (ESC / terminals / ModHub)
+        asm.Label("pollChkWin");
         asm.Emit(LetObj(Local(asset, uberIdx, "L_FsdPCBase"), DynCast(clsFsdPCBase, Local(asset, uberIdx, "L_LocalPC"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_FsdPCBase"))));
-        asm.JumpIfNot("pollReadKey", Local(asset, uberIdx, "L_Cond"));
+        asm.JumpIfNot("pollCheckKey", Local(asset, uberIdx, "L_Cond"));
         asm.Emit(LetObj(Local(asset, uberIdx, "L_WinMgr"),
             Ctx(asset, Local(asset, uberIdx, "L_FsdPCBase"), Inst(asset, clsFsdPCBase, "WindowManager"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_WinMgr"))));
-        asm.JumpIfNot("pollReadKey", Local(asset, uberIdx, "L_Cond"));
+        asm.JumpIfNot("pollCheckKey", Local(asset, uberIdx, "L_Cond"));
         asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
             CallOn(asset, Local(asset, uberIdx, "L_WinMgr"), fnAnyWindowsOpen)));
-        asm.JumpIfNot("pollReadKey", Local(asset, uberIdx, "L_Cond"));
+        asm.JumpIfNot("pollCheckKey", Local(asset, uberIdx, "L_Cond"));
 
         // A game window (ESC/terminal/ModHub) is open -> hide overlay ONLY, NEVER touch InputMode/Cursor!
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevHotkeyDown"), new EX_False()));
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevMidDown"), new EX_False()));
         asm.JumpIfNot("pollDone", Inst(asset, clsIdx, "bOverlayOpen"));
         asm.Emit(LetBool(Inst(asset, clsIdx, "bOverlayOpen"), new EX_False()));
         asm.Emit(LetBool(Inst(asset, clsIdx, "bCursorActive"), new EX_False()));
@@ -1305,36 +1488,40 @@ public static class OverlayBuilder
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "OverlayRef"), fnOvClear));
         asm.Jump("pollDone");
 
-        // Read FKey Hotkey directly from cached settings (supports ANY key!) & poll IsInputKeyDown
-        asm.Label("pollReadKey");
-        asm.Emit(Let(Local(asset, uberIdx, "L_Hotkey"), KeyConst(asset, structKey, "CapsLock")));
-        SettingsBuilder.EmitEnsureSettings(asset, asm, uberIdx, cdoStateMgr, fnGetState, fnRegState,
-            cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, clsSettingsSave,
-            "L_BaseObj", "L_Settings", "L_Cond", "biPollSet");
-        asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "L_Settings"))));
-        asm.JumpIfNot("pollCheckKey", Local(asset, uberIdx, "L_Cond"));
-        asm.Emit(Let(Local(asset, uberIdx, "L_Hotkey"), Ctx(asset, Local(asset, uberIdx, "L_Settings"), Inst(asset, clsSettingsSave, "Hotkey"))));
-        asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"),
-            CallOn(asset, ObjConst(cdoInputLib), fnKeyIsValid, Local(asset, uberIdx, "L_Hotkey"))));
-        asm.JumpIfNot("pollKeyFallback", Local(asset, uberIdx, "L_Cond"));
-        asm.Jump("pollCheckKey");
-        asm.Label("pollKeyFallback");
-        asm.Emit(Let(Local(asset, uberIdx, "L_Hotkey"), KeyConst(asset, structKey, "CapsLock")));
-
         asm.Label("pollCheckKey");
         asm.Emit(LetBool(Local(asset, uberIdx, "L_KeyDown"),
             CallOn(asset, Local(asset, uberIdx, "L_LocalPC"), fnIsKeyDown, Local(asset, uberIdx, "L_Hotkey"))));
 
-        asm.Label("pollStateMachine");
-        asm.JumpIfNot("pollKeyReleased", Local(asset, uberIdx, "L_KeyDown"));
+        // Branch on Trigger Mode: Toggle vs Hold
+        asm.JumpIfNot("pollHoldBranch", Local(asset, uberIdx, "L_ToggleMode"));
 
-        // Hotkey IS held down
+        // --- Toggle Mode: rising-edge flips bOverlayOpen ---
+        asm.JumpIfNot("pollTgKeyUp", Local(asset, uberIdx, "L_KeyDown"));
+        asm.JumpIfNot("pollTgEdge", Inst(asset, clsIdx, "bPrevHotkeyDown"));
+        // Still holding key after edge -> keep checking middle mouse if open
+        asm.JumpIfNot("pollDone", Inst(asset, clsIdx, "bOverlayOpen"));
+        asm.Jump("pollCheckMid");
+
+        asm.Label("pollTgKeyUp");
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevHotkeyDown"), new EX_False()));
+        asm.JumpIfNot("pollDone", Inst(asset, clsIdx, "bOverlayOpen"));
+        asm.Jump("pollCheckMid");
+
+        asm.Label("pollTgEdge");
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevHotkeyDown"), new EX_True()));
+        asm.JumpIfNot("pollOpenOverlay", Inst(asset, clsIdx, "bOverlayOpen"));
+        asm.Jump("forceCleanup");
+
+        // --- Hold Mode (default): hold to show, release to hide ---
+        asm.Label("pollHoldBranch");
+        asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevHotkeyDown"), Local(asset, uberIdx, "L_KeyDown")));
+        asm.JumpIfNot("pollKeyReleased", Local(asset, uberIdx, "L_KeyDown"));
         asm.JumpIfNot("pollOpenOverlay", Inst(asset, clsIdx, "bOverlayOpen"));
 
-        // Already open -> rock-solid IsInputKeyDown(MiddleMouseButton) rising-edge detection (never misses while moving!)
+        // Already open -> rock-solid IsInputKeyDown(L_CursorKey) rising-edge detection (never misses while moving!)
+        asm.Label("pollCheckMid");
         asm.Emit(LetBool(Local(asset, uberIdx, "L_MidDown"),
-            CallOn(asset, Local(asset, uberIdx, "L_LocalPC"), fnIsKeyDown, KeyConst(asset, structKey, "MiddleMouseButton"))));
+            CallOn(asset, Local(asset, uberIdx, "L_LocalPC"), fnIsKeyDown, Local(asset, uberIdx, "L_CursorKey"))));
         asm.JumpIfNot("pollMidUp", Local(asset, uberIdx, "L_MidDown"));
         asm.JumpIfNot("pollMidEdge", Inst(asset, clsIdx, "bPrevMidDown"));
         asm.Jump("pollDone");
@@ -1378,15 +1565,20 @@ public static class OverlayBuilder
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "OverlayRef"), fnOvUpdateHint));
         asm.Jump("pollDone");
 
-        // Open overlay (edge false -> true)
+        // Open overlay (with explicit LocalPC owner + IsInViewport self-healing for mission/late-join transitions!)
         asm.Label("pollOpenOverlay");
         asm.Emit(LetBool(Inst(asset, clsIdx, "bPrevMidDown"), new EX_False()));
         asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Inst(asset, clsIdx, "OverlayRef"))));
         asm.JumpIfNot("pollCreateOv", Local(asset, uberIdx, "L_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, Inst(asset, clsIdx, "OverlayRef"), fnIsInViewport)));
+        asm.JumpIfNot("pollReAddOv", Local(asset, uberIdx, "L_Cond"));
+        asm.Jump("pollDoShow");
+        asm.Label("pollReAddOv");
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "OverlayRef"), fnAddToViewport, IntConst(50)));
         asm.Jump("pollDoShow");
         asm.Label("pollCreateOv");
         asm.Emit(LetObj(Inst(asset, clsIdx, "OverlayRef"),
-            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreateWidget, new EX_Self(), ObjConst(clsOverlayWidget), new EX_NoObject())));
+            CallOn(asset, ObjConst(cdoWidgetBpLib), fnCreateWidget, new EX_Self(), ObjConst(clsOverlayWidget), Local(asset, uberIdx, "L_LocalPC"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "L_Cond"), CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Inst(asset, clsIdx, "OverlayRef"))));
         asm.JumpIfNot("pollDone", Local(asset, uberIdx, "L_Cond"));
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "OverlayRef"), fnAddToViewport, IntConst(50)));
@@ -1463,7 +1655,7 @@ public static class OverlayBuilder
             clsSettingsSave, clsStateMgr, cdoStateMgr, fnGetState, fnRegState, clsOverlayWidget, fnOvRefresh, fnOvUpdateHint, fnOvClear,
             fnSetTimer, fnIsValid, fnGetObjName, fnSetBoolProp, fnGetPlayerController, fnLoadGame, fnCreateSave,
             fnIsKeyDown, fnGetViewSize, fnSetMouseLoc, fnKeyIsValid, fnDivInt, fnAnyWindowsOpen, fnSetInputGameOnly, fnSetInputGameUI, fnSetFocusViewport,
-            fnCreateWidget, fnAddToViewport, fnSetGenStatus, fnGetSelectedCharId, fnGetCharEquippedPerks,
+            fnCreateWidget, fnAddToViewport, fnIsInViewport, fnSetGenStatus, fnGetSelectedCharId, fnGetCharEquippedPerks,
             fnIsUsageType, fnGetCurrentRank, fnArrLen, fnArrGet, fnAddInt, fnLessInt, fnEqInt, fnConcatStr, fnBuildStrInt, fnEqStr, fnStartsWith);
         SyncExportDeps(clsExp, clsOverlayWidget);
 

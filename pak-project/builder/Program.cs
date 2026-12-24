@@ -23,17 +23,20 @@ if (args.Length >= 2 && args[0] == "inspect")
         Console.WriteLine($"  Export[{i}] (idx {i + 1}): {e.GetType().Name} '{e.ObjectName}' Outer={e.OuterIndex.Index} Class={e.ClassIndex.Index} Super={e.SuperIndex.Index} Tpl={e.TemplateIndex.Index}");
         if (args.Contains("--props") && e is NormalExport ne && !(e is FunctionExport) && !(e is ClassExport) && ne.Data != null)
         {
+            static string FmtProp(PropertyData p) => p switch
+            {
+                ObjectPropertyData op => $"obj({op.Value.Index})",
+                ArrayPropertyData ap => $"[{string.Join(",", ap.Value.Select(v => v is ObjectPropertyData ov ? $"obj({ov.Value.Index})" : v.ToString()))}]",
+                BoolPropertyData bp => bp.Value.ToString(),
+                FloatPropertyData fp => fp.Value.ToString(),
+                IntPropertyData ip => ip.Value.ToString(),
+                Vector2DPropertyData vp => $"({vp.Value.X},{vp.Value.Y})",
+                StructPropertyData sp => $"{{{string.Join(", ", sp.Value.Select(c => $"{c.Name}={FmtProp(c)}"))}}}",
+                _ => p.GetType().Name
+            };
             foreach (var p in ne.Data)
             {
-                string val = p switch
-                {
-                    ObjectPropertyData op => $"obj({op.Value.Index})",
-                    ArrayPropertyData ap => $"[{string.Join(",", ap.Value.Select(v => v is ObjectPropertyData ov ? $"obj({ov.Value.Index})" : v.ToString()))}]",
-                    BoolPropertyData bp => bp.Value.ToString(),
-                    FloatPropertyData fp => fp.Value.ToString(),
-                    _ => p.GetType().Name
-                };
-                Console.WriteLine($"    Prop '{p.Name}': {val}");
+                Console.WriteLine($"    Prop '{p.Name}': {FmtProp(p)}");
             }
         }
         if (e is ClassExport ce)
@@ -100,6 +103,7 @@ if (args.Length >= 3 && args[0] == "build")
     LoadoutUiBuilder.BuildLoadoutUpgradeTier(baselineBiDir, outBiDir);
     LoadoutUiBuilder.BuildLoadoutWeapon(baselineBiDir, outBiDir);
     LoadoutUiBuilder.BuildLoadoutPlayers(baselineBiDir, outBiDir);
+    LoadoutUiBuilder.BuildCharacterSelectWidget(baselineBiDir, outBiDir);
     OverlayBuilder.BuildOverlayWidget(baselineBiDir, outBiDir);
     SettingsPageBuilder.BuildSettingsPage(baselineBiDir, outBiDir);
     OverlayBuilder.BuildBuildInspector(baselineBiDir, outBiDir);

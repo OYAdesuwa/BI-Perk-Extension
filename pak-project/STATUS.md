@@ -2,16 +2,16 @@
 
 ## 阶段
 
-**`v2.0.0` 纯原生 `.pak` 正式版已完成全部 23 对资产字节码/EDL 审计、白名单打包与实机验收，待用户最终检阅后同步 GitHub 与 mod.io 发布**。
+**`v2.0.7` 纯原生 `.pak` 正式版已完成全部 24 对资产审计、白名单打包与实机验收，已发布至 mod.io（File ID `8661169`）并同步 GitHub**。
 
 ## 产物（本机）
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `pak-project/build/BIPerkExtension.pak` | 623,952 B | `2B976A5D27A1E1F6F64E9B483557E533E413BA0EF0560B612E78672625F78240` |
-| `pak-project/build/BIPerkExtension.zip` | 150 KB 级 | 与 `.pak` 同次打包生成 |
+| `pak-project/build/BIPerkExtension.pak` | 694,936 B | `45CA64B4AA3C303D720DDDA7398F38848095F6B27503FF081C6BA3CB805DDBA3` |
+| `pak-project/build/BIPerkExtension.zip` | 107,205 B (`104.69 KB`) | 与 `.pak` 同次打包生成 |
 
-PAK 含 **72 个文件 / 36 对**（含基线未改资产 + 23 对改造/新增资产），挂载点 `../../../FSD/Content/`，零 `AssetRegistry.bin`、零 `_ModHub/`。
+PAK 含 **72 个文件 / 36 对**（含基线未改资产 + 24 对改造/新增资产），挂载点 `../../../FSD/Content/`，零 `AssetRegistry.bin`、零 `_ModHub/`。
 
 ## 构建方式
 
@@ -42,8 +42,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\demo\deep rock mod\pak-p
 ## 验收状态
 
 1. ~~单人/大厅/任务内基础回归与 `v1.1.0` 发布~~ — **已通过（2026-12-12）**；
-2. ~~`v2.0.0` 全局快捷键浮窗、中键光标、静态渐变/呼吸流光、10%–95% 清透联动、完整网格/紧凑模式、单人居中与多人房滑动适配、H 菜单自定义配置全量实机验收~~ — **已通过（2026-12-19）**；
-3. 待用户最终检阅 mod.io 文案/预览图与 Git 提交清单后，同步发布 `v2.0.0` 至 GitHub Release 与 mod.io。
+2. ~~`v2.0.0–v2.0.6` 极光/纯色毛玻璃浮窗、默认经典视图回归、自定义光标键与自定义颜色预设、MLSI 兼容~~ — **已通过并上线 mod.io（2026-12-19）**；
+3. ~~`v2.0.7` 5+ 人多人房浮窗边界裁切与滚动条修复、第二行靠左对齐、选人界面左上角头像防遮挡~~ — **已通过并上线 mod.io（2026-12-24，File ID `8661169`）**。
 
 ## 约束
 

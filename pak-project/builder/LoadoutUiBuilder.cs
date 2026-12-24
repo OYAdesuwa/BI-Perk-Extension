@@ -37,30 +37,52 @@ public static class LoadoutUiBuilder
         EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
         EnsureScriptStruct(asset, "/Script/SlateCore", "SlateColor");
         EnsureEnum(asset, "/Script/SlateCore", "EHorizontalAlignment");
+        EnsureEnum(asset, "/Script/SlateCore", "EVerticalAlignment");
+        EnsureEnum(asset, "/Script/Slate", "ETextJustify");
 
-        // RootWidget = Border_3 (idx 6) -> BorderSlot_0 (idx 7) -> TextBlockName (idx 21)
+        // RootWidget = SizeBox_0 (idx 15, fixed 116x46) -> SizeBoxSlot_0 (idx 17) -> Border_3 (idx 6) -> BorderSlot_0 (idx 7) -> TextBlockName (idx 21)
+        // Fixed 46px height guarantees left & right weapon upgrade grids stay 100% horizontally aligned even when one OC wraps to 2 lines!
         // Zero OuterIndex changes!
         var widgetTree = (NormalExport)asset.Exports[25];
-        SetPropertyValue(widgetTree, "RootWidget", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(6); return true; },
-            () => new ObjectPropertyData(FName.FromString(asset, "RootWidget")) { Value = FPackageIndex.FromExport(6) });
+        SetPropertyValue(widgetTree, "RootWidget", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(15); return true; },
+            () => new ObjectPropertyData(FName.FromString(asset, "RootWidget")) { Value = FPackageIndex.FromExport(15) });
+
+        var sizeBox0 = (NormalExport)asset.Exports[15];
+        sizeBox0.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "WidthOverride" or "bOverride_WidthOverride" or "HeightOverride" or "bOverride_HeightOverride" or "MinDesiredWidth" or "MinDesiredHeight" or "MaxDesiredWidth" or "bOverride_MaxDesiredWidth" or "MaxDesiredHeight" or "bOverride_MaxDesiredHeight");
+        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "WidthOverride")) { Value = 116f });
+        sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_WidthOverride")) { Value = true });
+        sizeBox0.Data.Add(new FloatPropertyData(FName.FromString(asset, "HeightOverride")) { Value = 46f });
+        sizeBox0.Data.Add(new BoolPropertyData(FName.FromString(asset, "bOverride_HeightOverride")) { Value = true });
+
+        var sbSlot0 = (NormalExport)asset.Exports[17];
+        SetPropertyValue(sbSlot0, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(6); return true; },
+            () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(6) });
+        sbSlot0.Data.RemoveAll(p => p.Name.ToString() is "HorizontalAlignment" or "VerticalAlignment" or "Padding");
+        sbSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill"));
+        sbSlot0.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Bottom"));
 
         var border = (NormalExport)asset.Exports[6];
         border.Data.RemoveAll(p => p.Name.ToString() is "Slot" or "Background" or "BrushColor" or "Padding");
+        border.Data.Add(new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(17) });
         border.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.0f, 0.0f, 0.0f, 0.0f));
-        border.Data.Add(MakeMarginProp(asset, "Padding", 2f, 1f, 2f, 3f));
+        border.Data.Add(MakeMarginProp(asset, "Padding", 2f, 0f, 2f, 2f));
 
         var borderSlot = (NormalExport)asset.Exports[7];
         SetPropertyValue(borderSlot, "Content", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(21); return true; },
             () => new ObjectPropertyData(FName.FromString(asset, "Content")) { Value = FPackageIndex.FromExport(21) });
-        borderSlot.Data.RemoveAll(p => p.Name.ToString() == "HorizontalAlignment");
-        borderSlot.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Right"));
+        borderSlot.Data.RemoveAll(p => p.Name.ToString() is "HorizontalAlignment" or "VerticalAlignment");
+        borderSlot.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill"));
+        borderSlot.Data.Add(MakeByteEnumProp(asset, "VerticalAlignment", "EVerticalAlignment", "VAlign_Bottom"));
 
         var textLbl = (NormalExport)asset.Exports[21];
-        textLbl.Data.RemoveAll(p => p.Name.ToString() is "Visibility" or "ColorAndOpacity");
+        textLbl.Data.RemoveAll(p => p.Name.ToString() is "Visibility" or "ColorAndOpacity" or "AutoWrapText" or "WrapTextAt" or "Justification");
         textLbl.Data.Add(MakeSlateColorProp(asset, "ColorAndOpacity", 0.96f, 0.94f, 0.88f, 1.0f));
+        textLbl.Data.Add(new BoolPropertyData(FName.FromString(asset, "AutoWrapText")) { Value = true });
+        textLbl.Data.Add(new FloatPropertyData(FName.FromString(asset, "WrapTextAt")) { Value = 110.0f });
+        textLbl.Data.Add(MakeByteEnumProp(asset, "Justification", "ETextJustify", "ETextJustify::Right"));
         SetPropertyValue(textLbl, "Slot", p => { ((ObjectPropertyData)p).Value = FPackageIndex.FromExport(7); return true; },
             () => new ObjectPropertyData(FName.FromString(asset, "Slot")) { Value = FPackageIndex.FromExport(7) });
-        SetTextFontSize(asset, textLbl, 13);
+        SetTextFontSize(asset, textLbl, 11);
 
         var clsTextLib = EnsureClass(asset, "/Script/Engine", "KismetTextLibrary");
         var cdoTextLib = EnsureCdo(asset, "/Script/Engine", "KismetTextLibrary");
@@ -141,7 +163,7 @@ public static class LoadoutUiBuilder
             cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, cdoMathLib, fnMulF, fnAddF, fnMakeColor,
             clsUserWidget, fnSetColorAndOpacity, clsObject, structLinearColor);
 
-        foreach (var n in new[] { "BoolProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "StructProperty", "LinearColor", "SlateColor", "Margin", "ByteProperty", "EHorizontalAlignment", "HAlign_Right" })
+        foreach (var n in new[] { "BoolProperty", "FloatProperty", "StrProperty", "TextProperty", "ObjectProperty", "StructProperty", "LinearColor", "SlateColor", "Margin", "ByteProperty", "EHorizontalAlignment", "HAlign_Fill", "EVerticalAlignment", "VAlign_Bottom", "ETextJustify", "ETextJustify::Right" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "BuildCodeLabel.uasset");
@@ -184,6 +206,12 @@ public static class LoadoutUiBuilder
         var fnSetRenderOpacity = EnsureFunction(asset, clsWidget, "SetRenderOpacity");
         var fnSetToolTip = EnsureFunction(asset, clsWidget, "SetToolTip");
 
+        var editBoolFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor;
+        var clsProps = clsExp.LoadedProperties.ToList();
+        if (!clsProps.Any(p => p.Name.ToString() == "bClassicStyle"))
+            clsProps.Add(MakeBoolProp(asset, "bClassicStyle", editBoolFlags));
+        clsExp.LoadedProperties = clsProps.ToArray();
+
         // Zero-offset patch: redirect @561 (EX_Jump -> 661) to our highlight hook right before EX_EndOfScript
         var code = uberFunc.ScriptBytecode.ToList();
         int idx561 = -1;
@@ -208,6 +236,10 @@ public static class LoadoutUiBuilder
 
         var asm = new KismetAssembler(asset);
         asm.Label("highlightHook");
+        // Mod Hub classic mode: preserve 100% vanilla Build Inspector white-frame yellow / amber-orange look!
+        asm.JumpIfNot("hlCustom", Inst(asset, clsIdx, "bClassicStyle"));
+        asm.Emit(new EX_Jump { CodeOffset = retOff });
+        asm.Label("hlCustom");
         asm.JumpIfNot("dimUnequipped", Inst(asset, clsIdx, "Equipped"));
         // Equipped = bright gold frame + vivid amber-gold fill + full opacity
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_0"), fnSetBrushColor,
@@ -263,16 +295,25 @@ public static class LoadoutUiBuilder
         var uberIdx = FPackageIndex.FromExport(0);
         var clsIdx = FPackageIndex.FromExport(2);
 
-        // Style Border_0 (Export 4) with ultra-light translucent inner card backing (0.18 alpha) so Aurora gradient shines through
+        // Keep vanilla Border_0 (Export 4) warm brown BrushColor for Mod Hub classic mode;
+        // expose Border_0 as variable so Overlay mode (bClassicStyle==false) sets translucent 0.18 alpha at runtime!
         var border0 = (NormalExport)asset.Exports[4];
-        border0.Data.RemoveAll(p => p.Name.ToString() == "BrushColor");
-        border0.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.02f, 0.03f, 0.06f, 0.18f));
+        SetPropertyValue(border0, "bIsVariable", p => { ((BoolPropertyData)p).Value = true; return true; },
+            () => new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
 
-        // Add bCompactMode and bShowBuildCode properties to LoadoutWeapon_C
+        var clsBorder = EnsureClass(asset, "/Script/UMG", "Border");
+        var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
+        var fnSetBrushColor = EnsureFunction(asset, clsBorder, "SetBrushColor");
+        var instWidgetFlags = EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ExportObject | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_InstancedReference | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_RepSkip | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_PersistentInstance | EPropertyFlags.CPF_HasGetValueTypeHash;
+
+        // Add bCompactMode, bShowBuildCode and bClassicStyle properties to LoadoutWeapon_C
         var editBoolFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor;
         var clsProps = clsExp.LoadedProperties.ToList();
+        if (!clsProps.Any(p => p.Name.ToString() == "Border_0"))
+            clsProps.Add(MakeObjectProp(asset, clsIdx, "Border_0", clsBorder, instWidgetFlags));
         clsProps.Add(MakeBoolProp(asset, "bCompactMode", editBoolFlags));
         clsProps.Add(MakeBoolProp(asset, "bShowBuildCode", editBoolFlags));
+        clsProps.Add(MakeBoolProp(asset, "bClassicStyle", editBoolFlags));
         clsExp.LoadedProperties = clsProps.ToArray();
 
         var clsItemUpgrade = EnsureClass(asset, "/Script/FSD", "ItemUpgrade");
@@ -377,6 +418,13 @@ public static class LoadoutUiBuilder
 
         var asm = new KismetAssembler(asset);
         asm.Label("weaponHook");
+        // Overlay mode (bClassicStyle==false): apply ultra-light 0.18 translucent inner backing; Classic mode keeps vanilla warm brown!
+        asm.JumpIfNot("wOverlayTint", Inst(asset, clsIdx, "bClassicStyle"));
+        asm.Jump("wStartScan");
+        asm.Label("wOverlayTint");
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_0"), fnSetBrushColor,
+            LinearColorConst(structLinearColor, 0.02f, 0.03f, 0.06f, 0.18f)));
+        asm.Label("wStartScan");
 
         // Resolve UpgradableGearComponent for this Item
         asm.Emit(Let(Local(asset, uberIdx, "W_BuildCode"), StrConst("")));
@@ -532,6 +580,8 @@ public static class LoadoutUiBuilder
             Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "CompactUpgrades"), Local(asset, uberIdx, "W_RowList")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
             Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "bAllEquipped"), new EX_True()));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "bClassicStyle"), Inst(asset, clsIdx, "bClassicStyle")));
         asm.Emit(LetObj(Local(asset, uberIdx, "W_VSlot"),
             CallOn(asset, Inst(asset, clsIdx, "VerticalBoxUpgradeTiers"), fnAddChildToVBox, Local(asset, uberIdx, "W_TierWidget"))));
         asm.Jump("wCompactRowLoop");
@@ -562,6 +612,8 @@ public static class LoadoutUiBuilder
             Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "CompactUpgrades"), Local(asset, uberIdx, "W_EqList")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
             Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "bAllEquipped"), new EX_False()));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "W_TierWidget"), NameConst(asset, "bClassicStyle"), Inst(asset, clsIdx, "bClassicStyle")));
         asm.Emit(LetObj(Local(asset, uberIdx, "W_VSlot"),
             CallOn(asset, Inst(asset, clsIdx, "VerticalBoxUpgradeTiers"), fnAddChildToVBox, Local(asset, uberIdx, "W_TierWidget"))));
         asm.Emit(Let(Local(asset, uberIdx, "W_TIdx"), CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "W_TIdx"), new EX_IntOne())));
@@ -577,11 +629,15 @@ public static class LoadoutUiBuilder
 
         if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structUpgradeTier.Index))
             uberFunc.SerializationBeforeSerializationDependencies.Add(structUpgradeTier);
-        SyncFunctionDeps(uberFunc, clsItemUpgrade, cdoItemUpgrade, clsUpgradableGear, structUpgradeTier, structBiItem,
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structLinearColor.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structLinearColor);
+        SyncFunctionDeps(uberFunc, clsBorder, structLinearColor, fnSetBrushColor,
+            clsItemUpgrade, cdoItemUpgrade, clsUpgradableGear, structUpgradeTier, structBiItem,
             clsBuildCodeLabel, clsUpgradeTierWidget, cdoSysLib, fnIsValid, fnSetStrProp, fnSetBoolProp, fnSetStructProp, fnSetArrProp, fnGetUpgradeName,
             cdoTextLib, fnConvTextToStr, cdoArrLib, fnArrLen, fnArrGet, fnArrAdd, fnArrClear, fnArrContains,
             cdoMathLib, fnAddInt, fnLessInt, fnGreaterInt, fnGreaterEqInt, cdoStrLib, fnConcatStr, fnBuildStrInt,
             cdoWidgetBpLib, fnCreateWidget, fnAddChildToVBox, fnGetItem, fnGetCompByClass);
+        SyncExportDeps(clsExp, clsBorder);
 
         foreach (var n in new[] { "BoolProperty", "IntProperty", "StrProperty", "TextProperty", "ObjectProperty", "ArrayProperty", "StructProperty", "LinearColor" })
             asset.AddNameReference(FString.FromString(n));
@@ -612,6 +668,8 @@ public static class LoadoutUiBuilder
         var clsProps = clsExp.LoadedProperties.ToList();
         if (!clsProps.Any(p => p.Name.ToString() == "bAllEquipped"))
             clsProps.Add(MakeBoolProp(asset, "bAllEquipped", editBoolFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "bClassicStyle"))
+            clsProps.Add(MakeBoolProp(asset, "bClassicStyle", editBoolFlags));
         if (!clsProps.Any(p => p.Name.ToString() == "CompactUpgrades"))
             clsProps.Add(MakeArrayProp(asset, "CompactUpgrades", MakeObjectProp(asset, clsIdx, "CompactUpgrades", clsItemUpgrade, objFlags), editArrFlags));
         clsExp.LoadedProperties = clsProps.ToArray();
@@ -709,6 +767,8 @@ public static class LoadoutUiBuilder
         asm.Label("tierApplyEq");
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
             Local(asset, uberIdx, "T_Widget"), NameConst(asset, "Equipped"), Local(asset, uberIdx, "T_IsEq")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "T_Widget"), NameConst(asset, "bClassicStyle"), Inst(asset, clsIdx, "bClassicStyle")));
 
         asm.Emit(LetObj(Local(asset, uberIdx, "T_Slot"),
             CallOn(asset, Inst(asset, clsIdx, "GridPanel_0"), fnAddChildToGrid, Local(asset, uberIdx, "T_Widget"), new EX_IntZero(), Local(asset, uberIdx, "T_Idx"))));
@@ -753,14 +813,21 @@ public static class LoadoutUiBuilder
         var uberIdx = FPackageIndex.FromExport(0);
         var clsIdx = FPackageIndex.FromExport(3);
 
-        // Style Border_1 (Export 5) transparent + center BorderSlot_0 (Export 6) so solo player card is centered
+        // Keep vanilla Border_1 (Export 5) warm brown BrushColor & HAlign_Left for Mod Hub classic mode;
+        // expose Border_1 as variable so Overlay mode sets transparent + HAlign_Center at runtime!
         EnsureEnum(asset, "/Script/SlateCore", "EHorizontalAlignment");
         var border1 = (NormalExport)asset.Exports[5];
-        border1.Data.RemoveAll(p => p.Name.ToString() == "BrushColor");
-        border1.Data.Add(MakeLinearColorProp(asset, "BrushColor", 0.0f, 0.0f, 0.0f, 0.0f));
+        SetPropertyValue(border1, "bIsVariable", p => { ((BoolPropertyData)p).Value = true; return true; },
+            () => new BoolPropertyData(FName.FromString(asset, "bIsVariable")) { Value = true });
         var borderSlot0 = (NormalExport)asset.Exports[6];
         borderSlot0.Data.RemoveAll(p => p.Name.ToString() == "HorizontalAlignment");
-        borderSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Center"));
+        borderSlot0.Data.Add(MakeByteEnumProp(asset, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Left"));
+
+        var clsBorder = EnsureClass(asset, "/Script/UMG", "Border");
+        var structLinearColor = EnsureScriptStruct(asset, "/Script/CoreUObject", "LinearColor");
+        var fnSetBrushColor = EnsureFunction(asset, clsBorder, "SetBrushColor");
+        var fnSetBorderHAlign = EnsureFunction(asset, clsBorder, "SetHorizontalAlignment");
+        var instWidgetFlags = EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ExportObject | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_InstancedReference | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_RepSkip | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_PersistentInstance | EPropertyFlags.CPF_HasGetValueTypeHash;
 
         var clsSettingsSave = EnsureBpClass(asset, "/Game/_AssemblyStorm/BuildInspector/BI_SettingsSave", "BI_SettingsSave_C");
         var clsStateMgr = EnsureBpClass(asset, "/Game/_Interop/StateManager/StateManager", "StateManager_C");
@@ -816,6 +883,14 @@ public static class LoadoutUiBuilder
         var objFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
         var widgetFlags = objFlags | EPropertyFlags.CPF_InstancedReference;
         var intFlags = objFlags;
+        var editBoolFlags = EPropertyFlags.CPF_Edit | EPropertyFlags.CPF_BlueprintVisible | EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor;
+
+        var clsProps = clsExp.LoadedProperties.ToList();
+        if (!clsProps.Any(p => p.Name.ToString() == "Border_1"))
+            clsProps.Add(MakeObjectProp(asset, clsIdx, "Border_1", clsBorder, instWidgetFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "bForceFullClassic"))
+            clsProps.Add(MakeBoolProp(asset, "bForceFullClassic", editBoolFlags));
+        clsExp.LoadedProperties = clsProps.ToArray();
 
         var entryPointProp = uberFunc.LoadedProperties.First(p => p.Name.ToString() == "EntryPoint");
         uberFunc.LoadedProperties = new FProperty[]
@@ -831,6 +906,7 @@ public static class LoadoutUiBuilder
             MakeBoolProp(asset, "P_ShowPickaxe"),
             MakeBoolProp(asset, "P_ShowPerks"),
             MakeBoolProp(asset, "P_ShowCode"),
+            MakeBoolProp(asset, "P_IsClassic"),
             MakeBoolProp(asset, "P_Cond"),
             MakeGenericProp(asset, "IntProperty", "P_BuildLen", 4, intFlags),
             MakeGenericProp(asset, "IntProperty", "P_BIdx", 4, intFlags),
@@ -858,7 +934,8 @@ public static class LoadoutUiBuilder
         asm.Emit(CallVirtOn(asset, Inst(asset, clsIdx, "Grid"), "ClearChildren"));
 
         // Defaults in case settings cannot be loaded
-        asm.Emit(LetBool(Local(asset, uberIdx, "P_Compact"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_IsClassic"), new EX_True()));
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_Compact"), new EX_False()));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowWeapons"), new EX_True()));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowTools"), new EX_True()));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowGrenade"), new EX_True()));
@@ -866,6 +943,11 @@ public static class LoadoutUiBuilder
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowPickaxe"), new EX_True()));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowPerks"), new EX_True()));
 
+        // Mod Hub classic view mode: force full vanilla-style grid + all items visible + keep vanilla Border_1 warm brown!
+        asm.JumpIfNot("lpLoadSettings", Inst(asset, clsIdx, "bForceFullClassic"));
+        asm.Jump("lpLoopStart");
+
+        asm.Label("lpLoadSettings");
         SettingsBuilder.EmitEnsureSettings(asset, asm, uberIdx, cdoStateMgr, fnGetState, fnRegState,
             cdoGameplayStatics, fnLoadGame, fnCreateSave, cdoSysLib, fnIsValid, clsSettingsSave,
             "P_BaseObj", "P_Settings", "P_Cond", "lpSet");
@@ -873,6 +955,16 @@ public static class LoadoutUiBuilder
         asm.Emit(LetBool(Local(asset, uberIdx, "P_Cond"),
             CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "P_Settings"))));
         asm.JumpIfNot("lpLoopStart", Local(asset, uberIdx, "P_Cond"));
+        // Unified Classic Mode sync: when bOverlayMode == false (Old UI mode), CharacterSelectWidget also uses 100% vanilla Build Inspector UI!
+        asm.JumpIfNot("lpLoopStart", Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bOverlayMode")));
+
+        // Overlay mode (and CharacterSelectWidget card sync when Overlay Mode is enabled):
+        // Keep Border_1 HAlign_Left (1) so row 2+ in 5+ player lobbies aligns left like classic Build Inspector
+        // (1-4 player single row stays centered by outer OverlayWidget Border_3 HAlign_Center)
+        asm.Emit(LetBool(Local(asset, uberIdx, "P_IsClassic"), new EX_False()));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_1"), fnSetBrushColor,
+            LinearColorConst(structLinearColor, 0.0f, 0.0f, 0.0f, 0.0f)));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_1"), fnSetBorderHAlign, ByteConst(1)));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_Compact"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bCompactMode"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowWeapons"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowWeapons"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowTools"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowTools"))));
@@ -941,6 +1033,10 @@ public static class LoadoutUiBuilder
             CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "P_IIdx"), IntConst(2))));
         asm.JumpIfNot("lpChkSlot235", Local(asset, uberIdx, "P_Cond"));
         asm.JumpIfNot("lpItemNext", Local(asset, uberIdx, "P_ShowWeapons"));
+        // Show BuildCodeLabel in Overlay mode only; Mod Hub & CharacterSelect classic mode omit it to match vanilla height & visuals!
+        asm.JumpIfNot("lpSetShowCode", Local(asset, uberIdx, "P_IsClassic"));
+        asm.Jump("lpEmitItem");
+        asm.Label("lpSetShowCode");
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowCode"), new EX_True()));
         asm.Jump("lpEmitItem");
 
@@ -993,6 +1089,8 @@ public static class LoadoutUiBuilder
             Local(asset, uberIdx, "P_Weapon"), NameConst(asset, "bCompactMode"), Local(asset, uberIdx, "P_Compact")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
             Local(asset, uberIdx, "P_Weapon"), NameConst(asset, "bShowBuildCode"), Local(asset, uberIdx, "P_ShowCode")));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "P_Weapon"), NameConst(asset, "bClassicStyle"), Local(asset, uberIdx, "P_IsClassic")));
 
         asm.Emit(Let(Local(asset, uberIdx, "P_Row"),
             CallOn(asset, ObjConst(cdoMathLib), fnDivInt, Local(asset, uberIdx, "P_VisIdx"), IntConst(2))));
@@ -1052,19 +1150,68 @@ public static class LoadoutUiBuilder
             uberFunc.SerializationBeforeSerializationDependencies.Add(structBiBuild);
         if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structBiItem.Index))
             uberFunc.SerializationBeforeSerializationDependencies.Add(structBiItem);
-        SyncFunctionDeps(uberFunc, clsSettingsSave, clsStateMgr, cdoStateMgr, fnGetState, fnRegState,
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structLinearColor.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structLinearColor);
+        SyncFunctionDeps(uberFunc, clsBorder, structLinearColor, fnSetBrushColor, fnSetBorderHAlign,
+            clsSettingsSave, clsStateMgr, cdoStateMgr, fnGetState, fnRegState,
             clsGameplayStatics, cdoGameplayStatics, fnLoadGame, fnCreateSave,
             clsPerkStrip, clsLoadoutWeapon, clsPlayerHeader, clsFiller, clsObject,
             cdoWidgetBpLib, fnCreate, cdoSysLib, fnIsValid, fnSetStrProp, fnSetObjProp, fnSetBoolProp, fnSetStructProp,
             clsGridPanel, clsGridSlot, fnAddChildToGrid, fnSetColSpan,
             cdoArrLib, fnArrLen, fnArrGet, cdoMathLib, fnAddInt, fnSubInt, fnMulInt, fnDivInt, fnModInt, fnLessInt, fnEqInt, fnGreaterInt,
             structBiBuild, structBiItem);
+        SyncExportDeps(clsExp, clsBorder);
 
-        foreach (var n in new[] { "BoolProperty", "IntProperty", "ObjectProperty", "StructProperty", "LinearColor", "ByteProperty", "EHorizontalAlignment", "HAlign_Center" })
+        foreach (var n in new[] { "BoolProperty", "IntProperty", "ObjectProperty", "StructProperty", "LinearColor", "ByteProperty", "EHorizontalAlignment", "HAlign_Left" })
             asset.AddNameReference(FString.FromString(n));
 
         string outPath = Path.Combine(outDir, "LoadoutPlayers.uasset");
         asset.Write(outPath);
         Console.WriteLine($"Wrote {outPath} (initOff=@{initOff})");
+    }
+
+    // =========================================================================
+    // 5. CharacterSelectWidget.uasset (MLSI compatibility: lift BuildLocal & BuildTeam
+    //    vertical anchor 0.50 -> 0.41 and refine scale 0.75 -> 0.70 so bottom PerkStrip
+    //    never overlaps More Loadout Slots and Icons top row buttons; ZERO bytecode changes!)
+    // =========================================================================
+    public static void BuildCharacterSelectWidget(string baseDir, string outDir)
+    {
+        var asset = new UAsset(Path.Combine(baseDir, "CharacterSelectWidget.uasset"), EngineVersion.VER_UE4_27);
+
+        void PatchAnchorY(int exportIdx, float newY)
+        {
+            var exp = (NormalExport)asset.Exports[exportIdx];
+            var layoutData = exp.Data.OfType<StructPropertyData>().First(p => p.Name.ToString() == "LayoutData");
+            var anchors = layoutData.Value.OfType<StructPropertyData>().First(p => p.Name.ToString() == "Anchors");
+            foreach (var endName in new[] { "Minimum", "Maximum" })
+            {
+                var endStruct = anchors.Value.OfType<StructPropertyData>().First(p => p.Name.ToString() == endName);
+                var vec = endStruct.Value.OfType<Vector2DPropertyData>().First();
+                vec.Value = new FVector2D(vec.Value.X, newY);
+            }
+        }
+
+        void PatchRenderScale(int exportIdx, float newScale)
+        {
+            var exp = (NormalExport)asset.Exports[exportIdx];
+            var rt = exp.Data.OfType<StructPropertyData>().First(p => p.Name.ToString() == "RenderTransform");
+            var scaleStruct = rt.Value.OfType<StructPropertyData>().First(p => p.Name.ToString() == "Scale");
+            var vec = scaleStruct.Value.OfType<Vector2DPropertyData>().First();
+            vec.Value = new FVector2D(newScale, newScale);
+        }
+
+        // Export 20 = CanvasPanelSlot_17 (BuildTeam SizeBox): restore Y=0.50 so top-left class portrait & name are never overlapped
+        PatchAnchorY(20, 0.50f);
+        // Export 22 = CanvasPanelSlot_25 (BuildLocal): mild Y=0.46 lift keeps clear of both top HUD and bottom MLSI loadout row
+        PatchAnchorY(22, 0.46f);
+        // Export 26 = BuildLocal, Export 30 = SizeBox_0 (BuildTeam)
+        PatchRenderScale(26, 0.70f);
+        PatchRenderScale(30, 0.72f);
+
+        string outPath = Path.Combine(outDir, "CharacterSelectWidget.uasset");
+        asset.Write(outPath);
+        var reloadCheck = new UAsset(outPath, EngineVersion.VER_UE4_27);
+        Console.WriteLine($"Wrote {outPath} (MLSI+HUD compat: TeamY=0.50/0.72, LocalY=0.46/0.70, reload exports={reloadCheck.Exports.Count})");
     }
 }
