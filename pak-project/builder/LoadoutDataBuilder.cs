@@ -141,6 +141,7 @@ public static class LoadoutDataBuilder
         var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
         var fnSubInt = EnsureFunction(asset, clsMathLib, "Subtract_IntInt");
         var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+        var fnGreaterInt = EnsureFunction(asset, clsMathLib, "Greater_IntInt");
         var fnGreaterEqInt = EnsureFunction(asset, clsMathLib, "GreaterEqual_IntInt");
         var fnEqGuid = EnsureFunction(asset, clsGuidLib, "EqualEqual_GuidGuid");
 
@@ -156,7 +157,19 @@ public static class LoadoutDataBuilder
 
         var asm = new KismetAssembler(asset);
 
-        // Outer loop: reverse scan ItemUpgrades from (Len - 1) down to 0
+        // 2-Pass reverse scan over ItemUpgrades (Len-1 -> 0):
+        //   Pass 0 (Temp_int_Loop_Counter_Variable == 0): prefer entries with EquippedUpgrades.Length > 0
+        //          so empty/stale placeholder selections never shadow real equipped weapon upgrades.
+        //   Pass 1 (Temp_int_Loop_Counter_Variable == 1): fallback to any matching WeaponID
+        //          (supports grenades, flares, and genuinely un-upgraded items).
+        asm.Emit(Let(Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable"), new EX_IntZero()));
+
+        asm.Label("passLoop");
+        asm.Emit(LetBool(Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt,
+                Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable"), IntConst(2))));
+        asm.JumpIfNot("notFound", Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue"));
+
         asm.Emit(Let(Local(asset, fnIdx, "CallFunc_Array_Length_ReturnValue"),
             CallOn(asset, ObjConst(cdoArrLib), fnArrLen, LocalOut("ItemUpgrades"))));
         asm.Emit(Let(Local(asset, fnIdx, "Temp_int_Array_Index_Variable"),
@@ -167,14 +180,28 @@ public static class LoadoutDataBuilder
         asm.Emit(LetBool(Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue"),
             CallOn(asset, ObjConst(cdoMathLib), fnGreaterEqInt,
                 Local(asset, fnIdx, "Temp_int_Array_Index_Variable"), new EX_IntZero())));
-        asm.JumpIfNot("notFound", Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue"));
+        asm.JumpIfNot("passNext", Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue"));
 
         asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
             LocalOut("ItemUpgrades"),
             Local(asset, fnIdx, "Temp_int_Array_Index_Variable"),
             Local(asset, fnIdx, "CallFunc_Array_Get_Item")));
 
+        // In Pass 0, skip entries whose EquippedUpgrades array is empty
+        asm.Emit(LetBool(Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue_1"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt,
+                Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable"), new EX_IntOne())));
+        asm.JumpIfNot("startInner", Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue_1"));
+        asm.Emit(Let(Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable_1"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen,
+                StructMember(asset, structItemUpgSel, "EquippedUpgrades", Local(asset, fnIdx, "CallFunc_Array_Get_Item")))));
+        asm.Emit(LetBool(Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue_1"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterInt,
+                Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable_1"), new EX_IntZero())));
+        asm.JumpIfNot("outerNext", Local(asset, fnIdx, "CallFunc_Less_IntInt_ReturnValue_1"));
+
         // Inner loop: scan candidate Items (0 .. Items.Length - 1)
+        asm.Label("startInner");
         asm.Emit(Let(Local(asset, fnIdx, "CallFunc_Array_Length_ReturnValue_1"),
             CallOn(asset, ObjConst(cdoArrLib), fnArrLen, LocalOut("Items"))));
         asm.Emit(Let(Local(asset, fnIdx, "Temp_int_Array_Index_Variable_1"), new EX_IntZero()));
@@ -197,7 +224,7 @@ public static class LoadoutDataBuilder
                 StructMember(asset, structItemUpgSel, "WeaponID", Local(asset, fnIdx, "CallFunc_Array_Get_Item")))));
         asm.JumpIfNot("innerNext", Local(asset, fnIdx, "CallFunc_EqualEqual_GuidGuid_ReturnValue"));
 
-        // Match found (latest entry in ItemUpgrades)
+        // Match found (latest non-empty entry in Pass 0, or fallback in Pass 1)
         asm.Emit(Let(LocalOut("Upgrades"), Local(asset, fnIdx, "CallFunc_Array_Get_Item")));
         asm.Emit(LetBool(LocalOut("Found"), new EX_True()));
         asm.Jump("done");
@@ -214,6 +241,12 @@ public static class LoadoutDataBuilder
                 Local(asset, fnIdx, "Temp_int_Array_Index_Variable"), new EX_IntOne())));
         asm.Jump("outerLoop");
 
+        asm.Label("passNext");
+        asm.Emit(Let(Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt,
+                Local(asset, fnIdx, "Temp_int_Loop_Counter_Variable"), new EX_IntOne())));
+        asm.Jump("passLoop");
+
         asm.Label("notFound");
         asm.Emit(defaultUpgradesLet);
         asm.Emit(LetBool(LocalOut("Found"), new EX_False()));
@@ -223,7 +256,7 @@ public static class LoadoutDataBuilder
         asm.Emit(new EX_EndOfScript());
 
         fn.ScriptBytecode = asm.Build();
-        SyncFunctionDeps(fn, cdoArrLib, fnArrLen, fnArrGet, cdoMathLib, fnAddInt, fnSubInt, fnLessInt, fnGreaterEqInt, cdoGuidLib, fnEqGuid, clsItemId, structItemUpgSel, structGuid);
+        SyncFunctionDeps(fn, cdoArrLib, fnArrLen, fnArrGet, cdoMathLib, fnAddInt, fnSubInt, fnLessInt, fnGreaterInt, fnGreaterEqInt, cdoGuidLib, fnEqGuid, clsItemId, structItemUpgSel, structGuid);
         foreach (var st in new[] { structItemUpgSel, structGuid })
         {
             if (!fn.SerializationBeforeSerializationDependencies.Any(x => x.Index == st.Index))

@@ -1168,7 +1168,7 @@ public static class SettingsPageBuilder
         EmitModeSwitchBtn("btnToHub", "返回查看", "Mod Hub View");
 
         // UI2 Top Header Block (clean, zero parenthetical clutter)
-        EmitHeader("hdrTitle", 0, "Better Build Inspector  v2.0.7", "Better Build Inspector  v2.0.7");
+        EmitHeader("hdrTitle", 0, "Better Build Inspector  v2.0.8", "Better Build Inspector  v2.0.8");
 
         // Section 1: Basic Settings
         EmitHeader("secBasic", 1, "基本设置", "Basic Settings");

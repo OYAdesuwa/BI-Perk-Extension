@@ -2,14 +2,14 @@
 
 ## 阶段
 
-**`v2.0.7` 纯原生 `.pak` 正式版已完成全部 24 对资产审计、白名单打包与实机验收，已发布至 mod.io（File ID `8661169`）并同步 GitHub**。
+**`v2.0.8` 纯原生 `.pak` 正式版已完成全部 24 对资产审计、白名单打包与实机验收，同步发布至 mod.io 与 GitHub**。
 
 ## 产物（本机）
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `pak-project/build/BIPerkExtension.pak` | 694,936 B | `45CA64B4AA3C303D720DDDA7398F38848095F6B27503FF081C6BA3CB805DDBA3` |
-| `pak-project/build/BIPerkExtension.zip` | 107,205 B (`104.69 KB`) | 与 `.pak` 同次打包生成 |
+| `pak-project/build/BIPerkExtension.pak` | 700,107 B | `E19AE08DC012AB74C52EC3E3111374872CA726A472B3502EEA0FBFC6CF7C9789` |
+| `pak-project/build/BIPerkExtension.zip` | 108,436 B (`105.89 KB`) | `900D4199F39C51A57365872D42F1C02BE106E5BAE53A26BB9D280BD875863B65` |
 
 PAK 含 **72 个文件 / 36 对**（含基线未改资产 + 24 对改造/新增资产），挂载点 `../../../FSD/Content/`，零 `AssetRegistry.bin`、零 `_ModHub/`。
 
@@ -43,7 +43,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\demo\deep rock mod\pak-p
 
 1. ~~单人/大厅/任务内基础回归与 `v1.1.0` 发布~~ — **已通过（2026-12-12）**；
 2. ~~`v2.0.0–v2.0.6` 极光/纯色毛玻璃浮窗、默认经典视图回归、自定义光标键与自定义颜色预设、MLSI 兼容~~ — **已通过并上线 mod.io（2026-12-19）**；
-3. ~~`v2.0.7` 5+ 人多人房浮窗边界裁切与滚动条修复、第二行靠左对齐、选人界面左上角头像防遮挡~~ — **已通过并上线 mod.io（2026-12-24，File ID `8661169`）**。
+3. ~~`v2.0.7` 5+ 人多人房浮窗边界裁切与滚动条修复、第二行靠左对齐、选人界面左上角头像防遮挡~~ — **已通过并上线 mod.io（2026-12-24，File ID `8661169`）**；
+4. ~~`v2.0.8` 队友配装两阶段反向非空优先匹配、单人浮窗严格居中、选人界面签名比对零闪烁自动补刷~~ — **已通过实机验收（2026-12-30）**。
 
 ## 约束
 

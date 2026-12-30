@@ -890,6 +890,8 @@ public static class LoadoutUiBuilder
             clsProps.Add(MakeObjectProp(asset, clsIdx, "Border_1", clsBorder, instWidgetFlags));
         if (!clsProps.Any(p => p.Name.ToString() == "bForceFullClassic"))
             clsProps.Add(MakeBoolProp(asset, "bForceFullClassic", editBoolFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "bCenterRow"))
+            clsProps.Add(MakeBoolProp(asset, "bCenterRow", editBoolFlags));
         clsExp.LoadedProperties = clsProps.ToArray();
 
         var entryPointProp = uberFunc.LoadedProperties.First(p => p.Name.ToString() == "EntryPoint");
@@ -959,12 +961,17 @@ public static class LoadoutUiBuilder
         asm.JumpIfNot("lpLoopStart", Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bOverlayMode")));
 
         // Overlay mode (and CharacterSelectWidget card sync when Overlay Mode is enabled):
-        // Keep Border_1 HAlign_Left (1) so row 2+ in 5+ player lobbies aligns left like classic Build Inspector
-        // (1-4 player single row stays centered by outer OverlayWidget Border_3 HAlign_Center)
+        // Default Border_1 to HAlign_Left (1) so 5+ player row 2+ aligns left like classic Build Inspector;
+        // when bCenterRow == true (solo 1-player overlay), set HAlign_Center (2) so card stays centered above wider hint bar.
         asm.Emit(LetBool(Local(asset, uberIdx, "P_IsClassic"), new EX_False()));
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_1"), fnSetBrushColor,
             LinearColorConst(structLinearColor, 0.0f, 0.0f, 0.0f, 0.0f)));
+        asm.JumpIfNot("lpAlignLeft", Inst(asset, clsIdx, "bCenterRow"));
+        asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_1"), fnSetBorderHAlign, ByteConst(2)));
+        asm.Jump("lpAfterAlign");
+        asm.Label("lpAlignLeft");
         asm.Emit(CallOn(asset, Inst(asset, clsIdx, "Border_1"), fnSetBorderHAlign, ByteConst(1)));
+        asm.Label("lpAfterAlign");
         asm.Emit(LetBool(Local(asset, uberIdx, "P_Compact"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bCompactMode"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowWeapons"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowWeapons"))));
         asm.Emit(LetBool(Local(asset, uberIdx, "P_ShowTools"), Ctx(asset, Local(asset, uberIdx, "P_Settings"), Inst(asset, clsSettingsSave, "bShowTools"))));
@@ -1209,9 +1216,234 @@ public static class LoadoutUiBuilder
         PatchRenderScale(26, 0.70f);
         PatchRenderScale(30, 0.72f);
 
+        // Zero-offset patch in ExecuteUbergraph_CharacterSelectWidget (Export 0):
+        // Redirect @4966 (EX_JumpIfNot -> 2922 inside Tick, after @4788 open-guard) to a ZERO-FLICKER signature-diff hook:
+        // Every 1.5s, hashes all players' SaveGameStateComponent.ItemUpgradeSelections (WeaponID + EquippedOverclock + EquippedUpgrades.Length).
+        // First pass records baseline without rebuilding; subsequent passes ONLY trigger vanilla @4980 rebuild when data ACTUALLY changed
+        // (and never while BuildTeam/BuildLocal is hovered), guaranteeing 0 flicker when loadouts are unchanged!
+        var uberFunc = (FunctionExport)asset.Exports[0];
+        var clsExp = (ClassExport)asset.Exports[15];
+        var uberIdx = FPackageIndex.FromExport(0);
+        var clsIdx = FPackageIndex.FromExport(15);
+
+        var clsMathLib = EnsureClass(asset, "/Script/Engine", "KismetMathLibrary");
+        var cdoMathLib = EnsureCdo(asset, "/Script/Engine", "KismetMathLibrary");
+        var clsSysLib = EnsureClass(asset, "/Script/Engine", "KismetSystemLibrary");
+        var cdoSysLib = EnsureCdo(asset, "/Script/Engine", "KismetSystemLibrary");
+        var clsArrLib = EnsureClass(asset, "/Script/Engine", "KismetArrayLibrary");
+        var cdoArrLib = EnsureCdo(asset, "/Script/Engine", "KismetArrayLibrary");
+        var clsStrLib = EnsureClass(asset, "/Script/Engine", "KismetStringLibrary");
+        var cdoStrLib = EnsureCdo(asset, "/Script/Engine", "KismetStringLibrary");
+        var clsGuidLib = EnsureClass(asset, "/Script/Engine", "KismetGuidLibrary");
+        var cdoGuidLib = EnsureCdo(asset, "/Script/Engine", "KismetGuidLibrary");
+        var clsGameFuncLib = EnsureClass(asset, "/Script/FSD", "GameFunctionLibrary");
+        var cdoGameFuncLib = EnsureCdo(asset, "/Script/FSD", "GameFunctionLibrary");
+        var clsFsdGameState = EnsureClass(asset, "/Script/FSD", "FSDGameState");
+        var clsFsdPS = EnsureClass(asset, "/Script/FSD", "FSDPlayerState");
+        var clsSGSC = EnsureClass(asset, "/Script/FSD", "SaveGameStateComponent");
+        var structItemUpgSel = EnsureScriptStruct(asset, "/Script/FSD", "ItemUpgradeSelection");
+        var clsWidget = EnsureClass(asset, "/Script/UMG", "Widget");
+
+        var fnAddF = EnsureFunction(asset, clsMathLib, "Add_FloatFloat");
+        var fnGreaterEqF = EnsureFunction(asset, clsMathLib, "GreaterEqual_FloatFloat");
+        var fnAddInt = EnsureFunction(asset, clsMathLib, "Add_IntInt");
+        var fnLessInt = EnsureFunction(asset, clsMathLib, "Less_IntInt");
+        var fnIsValid = EnsureFunction(asset, clsSysLib, "IsValid");
+        var fnArrLen = EnsureFunction(asset, clsArrLib, "Array_Length");
+        var fnArrGet = EnsureFunction(asset, clsArrLib, "Array_Get");
+        var fnConcatStr = EnsureFunction(asset, clsStrLib, "Concat_StrStr");
+        var fnBuildStrInt = EnsureFunction(asset, clsStrLib, "BuildString_Int");
+        var fnEqStr = EnsureFunction(asset, clsStrLib, "EqualEqual_StrStr");
+        var fnGuidToStr = EnsureFunction(asset, clsGuidLib, "Conv_GuidToString");
+        var fnGetGameState = EnsureFunction(asset, clsGameFuncLib, "GetFSDGameState");
+        var fnGetNetPlayers = EnsureFunction(asset, clsFsdGameState, "GetNetworkSortedPlayerArray");
+        var fnIsHovered = EnsureFunction(asset, clsWidget, "IsHovered");
+
+        var podFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_IsPlainOldData | EPropertyFlags.CPF_NoDestructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var strFlags = EPropertyFlags.CPF_ZeroConstructor | EPropertyFlags.CPF_HasGetValueTypeHash;
+        var clsProps = clsExp.LoadedProperties.ToList();
+        if (!clsProps.Any(p => p.Name.ToString() == "BI_SyncTimer"))
+            clsProps.Add(MakeGenericProp(asset, "FloatProperty", "BI_SyncTimer", 4, podFlags));
+        if (!clsProps.Any(p => p.Name.ToString() == "BI_LastSig"))
+            clsProps.Add(MakeGenericProp(asset, "StrProperty", "BI_LastSig", 16, strFlags));
+        clsExp.LoadedProperties = clsProps.ToArray();
+
+        AddLocalProps(uberFunc,
+            MakeBoolProp(asset, "CS_Cond"),
+            MakeGenericProp(asset, "IntProperty", "CS_PLen", 4, podFlags),
+            MakeGenericProp(asset, "IntProperty", "CS_PIdx", 4, podFlags),
+            MakeGenericProp(asset, "IntProperty", "CS_SLen", 4, podFlags),
+            MakeGenericProp(asset, "IntProperty", "CS_SIdx", 4, podFlags),
+            MakeGenericProp(asset, "IntProperty", "CS_ULen", 4, podFlags),
+            MakeGenericProp(asset, "StrProperty", "CS_Sig", 16, strFlags),
+            MakeObjectProp(asset, uberIdx, "CS_GS", clsFsdGameState, podFlags),
+            MakeArrayProp(asset, "CS_Players", MakeObjectProp(asset, uberIdx, "CS_Players", clsFsdPS, podFlags)),
+            MakeObjectProp(asset, uberIdx, "CS_PS", clsFsdPS, podFlags),
+            MakeObjectProp(asset, uberIdx, "CS_SGSC", clsSGSC, podFlags | EPropertyFlags.CPF_InstancedReference),
+            MakeStructProp(asset, "CS_Sel", structItemUpgSel, 48));
+
+        var code = uberFunc.ScriptBytecode.ToList();
+        int idx4966 = -1, endIdx = -1;
+        uint off = 0, trampOff = 0;
+        for (int i = 0; i < code.Count; i++)
+        {
+            if (off == 4966) idx4966 = i;
+            if (code[i] is EX_EndOfScript)
+            {
+                endIdx = i;
+                trampOff = off;
+                break;
+            }
+            off += code[i].GetSize(asset);
+        }
+        if (idx4966 < 0 || endIdx < 0 || code[idx4966] is not EX_JumpIfNot jif4966 || jif4966.CodeOffset != 2922)
+            throw new Exception($"Unexpected CharacterSelectWidget Tick layout (idx4966={idx4966}, endIdx={endIdx})");
+
+        var asm = new KismetAssembler(asset);
+        asm.Label("csTimerHook");
+        // Throttle signature scan to every 1.5s
+        asm.Emit(Let(Inst(asset, clsIdx, "BI_SyncTimer"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddF,
+                Inst(asset, clsIdx, "BI_SyncTimer"),
+                Local(asset, uberIdx, "K2Node_Event_InDeltaTime"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnGreaterEqF,
+                Inst(asset, clsIdx, "BI_SyncTimer"), FloatConst(1.5f))));
+        asm.JumpIfNot("csSkipRefresh", Local(asset, uberIdx, "CS_Cond"));
+        asm.Emit(Let(Inst(asset, clsIdx, "BI_SyncTimer"), FloatConst(0.0f)));
+
+        // Compute live loadout fingerprint across all players in GameState
+        asm.Emit(Let(Local(asset, uberIdx, "CS_Sig"), StrConst("")));
+        asm.Emit(LetObj(Local(asset, uberIdx, "CS_GS"),
+            CallOn(asset, ObjConst(cdoGameFuncLib), fnGetGameState, new EX_Self())));
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "CS_GS"))));
+        asm.JumpIfNot("csSkipRefresh", Local(asset, uberIdx, "CS_Cond"));
+
+        asm.Emit(Let(Local(asset, uberIdx, "CS_Players"),
+            CallOn(asset, Local(asset, uberIdx, "CS_GS"), fnGetNetPlayers)));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_PLen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen, Local(asset, uberIdx, "CS_Players"))));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_PIdx"), new EX_IntZero()));
+
+        asm.Label("csPLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "CS_PIdx"), Local(asset, uberIdx, "CS_PLen"))));
+        asm.JumpIfNot("csCompareSig", Local(asset, uberIdx, "CS_Cond"));
+
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Local(asset, uberIdx, "CS_Players"), Local(asset, uberIdx, "CS_PIdx"), Local(asset, uberIdx, "CS_PS")));
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "CS_PS"))));
+        asm.JumpIfNot("csPNext", Local(asset, uberIdx, "CS_Cond"));
+
+        asm.Emit(LetObj(Local(asset, uberIdx, "CS_SGSC"),
+            Ctx(asset, Local(asset, uberIdx, "CS_PS"), Inst(asset, clsFsdPS, "SaveGameStateComponent"))));
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Local(asset, uberIdx, "CS_SGSC"))));
+        asm.JumpIfNot("csPNext", Local(asset, uberIdx, "CS_Cond"));
+
+        asm.Emit(Let(Local(asset, uberIdx, "CS_SLen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen,
+                Ctx(asset, Local(asset, uberIdx, "CS_SGSC"), Inst(asset, clsSGSC, "ItemUpgradeSelections")))));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_SIdx"), new EX_IntZero()));
+
+        asm.Label("csSLoop");
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnLessInt, Local(asset, uberIdx, "CS_SIdx"), Local(asset, uberIdx, "CS_SLen"))));
+        asm.JumpIfNot("csPNext", Local(asset, uberIdx, "CS_Cond"));
+
+        asm.Emit(CallOn(asset, ObjConst(cdoArrLib), fnArrGet,
+            Ctx(asset, Local(asset, uberIdx, "CS_SGSC"), Inst(asset, clsSGSC, "ItemUpgradeSelections")),
+            Local(asset, uberIdx, "CS_SIdx"), Local(asset, uberIdx, "CS_Sel")));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_ULen"),
+            CallOn(asset, ObjConst(cdoArrLib), fnArrLen,
+                StructMember(asset, structItemUpgSel, "EquippedUpgrades", Local(asset, uberIdx, "CS_Sel")))));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_Sig"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "CS_Sig"),
+                CallOn(asset, ObjConst(cdoGuidLib), fnGuidToStr,
+                    StructMember(asset, structItemUpgSel, "WeaponID", Local(asset, uberIdx, "CS_Sel"))))));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_Sig"),
+            CallOn(asset, ObjConst(cdoStrLib), fnConcatStr, Local(asset, uberIdx, "CS_Sig"),
+                CallOn(asset, ObjConst(cdoGuidLib), fnGuidToStr,
+                    StructMember(asset, structItemUpgSel, "EquippedOverclock", Local(asset, uberIdx, "CS_Sel"))))));
+        asm.Emit(Let(Local(asset, uberIdx, "CS_Sig"),
+            CallOn(asset, ObjConst(cdoStrLib), fnBuildStrInt,
+                Local(asset, uberIdx, "CS_Sig"), StrConst(":"), Local(asset, uberIdx, "CS_ULen"), StrConst("|"))));
+
+        asm.Emit(Let(Local(asset, uberIdx, "CS_SIdx"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "CS_SIdx"), new EX_IntOne())));
+        asm.Jump("csSLoop");
+
+        asm.Label("csPNext");
+        asm.Emit(Let(Local(asset, uberIdx, "CS_PIdx"),
+            CallOn(asset, ObjConst(cdoMathLib), fnAddInt, Local(asset, uberIdx, "CS_PIdx"), new EX_IntOne())));
+        asm.Jump("csPLoop");
+
+        // Compare signature against BI_LastSig
+        asm.Label("csCompareSig");
+        // First capture (BI_LastSig == ""): record baseline without rebuilding (zero initial flicker!)
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoStrLib), fnEqStr, Inst(asset, clsIdx, "BI_LastSig"), StrConst(""))));
+        asm.JumpIfNot("csDiffCheck", Local(asset, uberIdx, "CS_Cond"));
+        asm.Emit(Let(Inst(asset, clsIdx, "BI_LastSig"), Local(asset, uberIdx, "CS_Sig")));
+        asm.Jump("csSkipRefresh");
+
+        asm.Label("csDiffCheck");
+        // Identical data -> DO NOTHING (0 flicker!)
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoStrLib), fnEqStr, Inst(asset, clsIdx, "BI_LastSig"), Local(asset, uberIdx, "CS_Sig"))));
+        asm.JumpIfNot("csChkHover", Local(asset, uberIdx, "CS_Cond"));
+        asm.Jump("csSkipRefresh");
+
+        // Data actually changed! Wait if mouse is hovering BuildTeam/BuildLocal so tooltips never flicker
+        asm.Label("csChkHover");
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Inst(asset, clsIdx, "BuildTeam"))));
+        asm.JumpIfNot("csChkLocalHover", Local(asset, uberIdx, "CS_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, Inst(asset, clsIdx, "BuildTeam"), fnIsHovered)));
+        asm.JumpIfNot("csChkLocalHover", Local(asset, uberIdx, "CS_Cond"));
+        asm.Jump("csSkipRefresh");
+
+        asm.Label("csChkLocalHover");
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, ObjConst(cdoSysLib), fnIsValid, Inst(asset, clsIdx, "BuildLocal"))));
+        asm.JumpIfNot("csDoRefresh", Local(asset, uberIdx, "CS_Cond"));
+        asm.Emit(LetBool(Local(asset, uberIdx, "CS_Cond"),
+            CallOn(asset, Inst(asset, clsIdx, "BuildLocal"), fnIsHovered)));
+        asm.JumpIfNot("csDoRefresh", Local(asset, uberIdx, "CS_Cond"));
+        asm.Jump("csSkipRefresh");
+
+        // Commit new signature and trigger vanilla @4980 rebuild chain
+        asm.Label("csDoRefresh");
+        asm.Emit(Let(Inst(asset, clsIdx, "BI_LastSig"), Local(asset, uberIdx, "CS_Sig")));
+        asm.Emit(new EX_Jump { CodeOffset = 4980 });
+
+        asm.Label("csSkipRefresh");
+        asm.Emit(new EX_Jump { CodeOffset = 2922 });
+        asm.Emit(new EX_EndOfScript());
+
+        var appended = asm.Build(trampOff);
+        uint hookOff = asm.GetLabelOffset("csTimerHook");
+        jif4966.CodeOffset = hookOff;
+        code.RemoveAt(endIdx);
+        code.InsertRange(endIdx, appended);
+        uberFunc.ScriptBytecode = code.ToArray();
+
+        if (!uberFunc.SerializationBeforeSerializationDependencies.Any(x => x.Index == structItemUpgSel.Index))
+            uberFunc.SerializationBeforeSerializationDependencies.Add(structItemUpgSel);
+        SyncFunctionDeps(uberFunc, cdoMathLib, fnAddF, fnGreaterEqF, fnAddInt, fnLessInt,
+            cdoSysLib, fnIsValid, cdoArrLib, fnArrLen, fnArrGet,
+            cdoStrLib, fnConcatStr, fnBuildStrInt, fnEqStr, cdoGuidLib, fnGuidToStr,
+            cdoGameFuncLib, fnGetGameState, clsFsdGameState, fnGetNetPlayers, clsFsdPS, clsSGSC, structItemUpgSel,
+            clsWidget, fnIsHovered);
+        foreach (var n in new[] { "FloatProperty", "BoolProperty", "IntProperty", "StrProperty", "ObjectProperty", "ArrayProperty", "StructProperty", "SaveGameStateComponent", "ItemUpgradeSelections", "WeaponID", "EquippedOverclock", "EquippedUpgrades" })
+            asset.AddNameReference(FString.FromString(n));
+
         string outPath = Path.Combine(outDir, "CharacterSelectWidget.uasset");
         asset.Write(outPath);
         var reloadCheck = new UAsset(outPath, EngineVersion.VER_UE4_27);
-        Console.WriteLine($"Wrote {outPath} (MLSI+HUD compat: TeamY=0.50/0.72, LocalY=0.46/0.70, reload exports={reloadCheck.Exports.Count})");
+        Console.WriteLine($"Wrote {outPath} (MLSI+HUD compat + zero-flicker sig-diff hook=@{hookOff}, reload exports={reloadCheck.Exports.Count})");
     }
 }

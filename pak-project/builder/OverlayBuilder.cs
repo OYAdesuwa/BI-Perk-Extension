@@ -811,6 +811,11 @@ public static class OverlayBuilder
             Local(asset, uberIdx, "O_RowWidget"), NameConst(asset, "Builds"), Local(asset, uberIdx, "O_ChunkBuilds")));
         asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
             Local(asset, uberIdx, "O_RowWidget"), NameConst(asset, "ShowNames"), new EX_True()));
+        // Solo player (O_Len == 1): center card inside overlay; 2+ players (incl. 5+ row 2): keep classic left alignment
+        asm.Emit(LetBool(Local(asset, uberIdx, "O_Cond"),
+            CallOn(asset, ObjConst(cdoMathLib), fnEqInt, Local(asset, uberIdx, "O_Len"), new EX_IntOne())));
+        asm.Emit(CallOn(asset, ObjConst(cdoSysLib), fnSetBoolProp,
+            Local(asset, uberIdx, "O_RowWidget"), NameConst(asset, "bCenterRow"), Local(asset, uberIdx, "O_Cond")));
         asm.Emit(LetObj(Local(asset, uberIdx, "O_Slot"),
             CallOn(asset, Inst(asset, clsIdx, "ScrollBox_Content"), fnAddChild, Local(asset, uberIdx, "O_RowWidget"))));
         asm.Jump("ovRowLoop");
